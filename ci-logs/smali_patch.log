@@ -1,3 +1,12 @@
+== smali 诊断 ==
+  .catch 行: []
+  标签: ['catch_0', 'catch_0', 'catch_0']
+  move-exception: []
+  SessionManager.getAccountId 片段: .method public getAccountId()Ljava/lang/String; |     .locals 3 |  |     .line 54 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "account_id" |  |     const-string v2, "teg00000000" |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; |  |     mo
+  SessionManager.getUsername 片段: .method public getUsername()Ljava/lang/String; |     .locals 3 |  |     .line 62 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "username" |  |     const-string v2, "teg00000000" |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; |  |     move-
+  SessionManager.isLoggedIn 片段: .method public isLoggedIn()Z |     .locals 3 |  |     .line 50 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "is_logged_in" |  |     const/4 v2, 0x1 |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z |  |     move-result v0 |  |     return v0 | .end method
+  CryptoUtils.encrypt 片段: .method public static encrypt(Ljava/lang/String;)Ljava/lang/String; |     .locals 6 |     .annotation system Ldalvik/annotation/Throws; |         value = { |             Ljava/lang/Exception; |         } |     .end annotation |  |     .line 30 |     new-instance v0, Ljava/security/SecureRandom; |  |     invoke-direct {v0}, Ljava/security/SecureRandom;-><init>()V |  |     const/16 v1, 0x10 |  |     new-array v2, v1, [B |  |     .li
+  CryptoUtils.decrypt 片段: .method public static decrypt(Ljava/lang/String;)Ljava/lang/String; |     .locals 6 |     .annotation system Ldalvik/annotation/Throws; |         value = { |             Ljava/lang/Exception; |         } |     .end annotation |  |     const/4 v0, 0x2 |  |     .line 54 |     invoke-static {p0, v0}, Landroid/util/Base64;->decode(Ljava/lang/String;I)[B |  |     move-result-object p0 |  |     const/16 v1, 0x10 |  |     new-array v2, v
 == smali 源码修改 ==
   ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
   ✓ 合并 com/yuegchat/app/CrashCatcher.smali
@@ -5,8 +14,9 @@
   ✓ HomeActivity.onCreate 两处 finish → nop (3 处)
   ✓ SessionManager 免注册登录 + 本地身份 teg00000000
   ✓ CryptoUtils 默认密钥常量化
-Traceback (most recent call last):
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 115, in <module>
-    assert key in joined, '缺少改动：' + key
-           ^^^^^^^^^^^^^
-AssertionError: 缺少改动：CrashCatcher.log
+  改动检查 CrashCatcher.install OK
+  改动检查 CrashCatcher.log 缺失
+  改动检查 两处 finish OK
+  改动检查 SessionManager OK
+  改动检查 CryptoUtils OK
+  最终文件检查 install/log/teg00000000/finish: True False (True, True) True
