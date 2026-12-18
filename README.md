@@ -24,3 +24,12 @@ YUegChat 项目源码归档（从 APK 反编译后整理，部分代码可能仍
 - `.github/workflows/smali-rebuild.yml`：反编译→改 smali→回编→清外发常量→重打包签名全流程 CI
 - `diag/CrashCatcher.java` / `diag/classes3.dex`：崩溃捕获器源码与编译产物
 - 详见 `docs/源码级修改版说明.md`（含安装失败根因与逐项验证结果）
+
+
+## 重制版（最新）
+- `release/YUegChat-源码修改版.apk`：**装这个**。在反编译 smali 源码上把
+  `SplashActivity.onCreate` 整体重写为 3 条指令的极简启动器，跳过粒子动画与 3 秒 Handler，
+  直接进主界面；基底换成 apktool 回编产物使 dex 与 resources.arsc 自洽
+- `release/YUegChat-重制版源码工程.zip`：4799 项完整可回编工程
+- `remake/README.md`：修改清单与复现构建方式
+- 详见 `docs/重制版说明.md`
