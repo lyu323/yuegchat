@@ -77,9 +77,16 @@ jobs:
           echo "使用 dex: $DEX"
           mkdir -p decompiled
           tools/jadx/bin/jadx -d decompiled/java --show-bad-code --no-res "$DEX" 2>&1 | tail -25 || true
-          java -jar tools/baksmali.jar d "$DEX" -o decompiled/smali 2>&1 | tail -10 || true
+          echo "== baksmali 版本 =="
+          java -jar tools/baksmali.jar --version 2>&1 | head -5 || true
+          echo "== baksmali 反编译 =="
+          java -jar tools/baksmali.jar d "$DEX" -o decompiled/smali 2>&1 | tail -30 || true
           echo "== Java 源码文件数 =="; find decompiled/java -name '*.java' | wc -l
           echo "== smali 文件数 =="; find decompiled/smali -name '*.smali' | wc -l
+          if [ ! -d decompiled/smali ] || [ -z "$(find decompiled/smali -name '*.smali' | head -1)" ]; then
+            echo "!! smali 为空，尝试 jadx 生成 smali 风格输出"
+            tools/jadx/bin/jadx -d decompiled/smali_fallback --show-bad-code --no-res "$DEX" 2>&1 | tail -10 || true
+          fi
           # 资源 XML 也还原一份
           APK=$(find gitee-import -type f -iname '*.apk' | head -1)
           if [ -n "$APK" ]; then
