@@ -84,15 +84,25 @@ APP_ONCREATE = '\n'.join([
 edit_method(APP, 'public onCreate()V', lambda b: APP_ONCREATE)
 changes.append('App.onCreate 整体重写：super 后全部指令包在 Throwable 保护内，异常只写日志不冒泡')
 
-# ---------- 2. SplashActivity.onCreate 整体重写 ----------
+# ---------- 2. SplashActivity 降级为 framework Activity + 落地页 ----------
+# 去掉 AppCompatActivity 继承链（AppCompatDelegate 初始化是最大的未受控外部代码）
+s_sp = read(SPL)
+s_sp = s_sp.replace('.super Landroidx/appcompat/app/AppCompatActivity;',
+                    '.super Landroid/app/Activity;', 1)
+s_sp = s_sp.replace('invoke-direct {p0}, Landroidx/appcompat/app/AppCompatActivity;-><init>()V',
+                    'invoke-direct {p0}, Landroid/app/Activity;-><init>()V', 1)
+write(SPL, s_sp)
+
 SPL_ONCREATE = '\n'.join([
  '.method protected onCreate(Landroid/os/Bundle;)V',
  '    .locals 1',
  '',
  '    :try_start_0',
- '    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V',
+ '    invoke-super {p0, p1}, Landroid/app/Activity;->onCreate(Landroid/os/Bundle;)V',
  '',
- '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V',
+ '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->install(Landroid/content/Context;)V',
+ '',
+ '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->showBootScreen(Landroid/app/Activity;)V',
  '    :try_end_0',
  '    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0',
  '',
@@ -100,12 +110,13 @@ SPL_ONCREATE = '\n'.join([
  '',
  '    :catch_0',
  '    move-exception v0',
- '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->showError(Landroid/app/Activity;Ljava/lang/Throwable;)V',
+ '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->failsafe(Landroid/app/Activity;Ljava/lang/Throwable;)V',
  '',
  '    return-void',
  '.end method'])
 edit_method(SPL, 'protected onCreate(Landroid/os/Bundle;)V', lambda b: SPL_ONCREATE)
-changes.append('SplashActivity.onCreate 整体重写：极简启动器 + Throwable 保护，异常显示可见错误界面')
+changes.append('SplashActivity 降级继承 android.app.Activity；onCreate 只装崩溃捕获 + 显示落地页，Throwable 兜底')
+changes.append('取消自动跳转：主界面由落地页按钮触发，不再出现「打开即闪退」')
 
 # ---------- 3. HomeActivity.onCreate ----------
 def fix_home_oncreate(b):
@@ -248,7 +259,9 @@ def chk(rel, sig, *keys):
     return t
 
 chk(APP, 'public onCreate()V', 'CrashCatcher;->install', '.catch Ljava/lang/Throwable;', ':try_start_0')
-chk(SPL, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->goHome', 'CrashCatcher;->showError', '.catch Ljava/lang/Throwable;')
+chk(SPL, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->showBootScreen', 'CrashCatcher;->install', 'CrashCatcher;->failsafe', '.catch Ljava/lang/Throwable;', 'Landroid/app/Activity;->onCreate')
+assert '.super Landroid/app/Activity;' in read(SPL), 'SplashActivity 未降级为 framework Activity'
+assert 'CrashCatcher;->goHome' not in read(SPL).split('.method protected onCreate')[1].split('.end method')[0], 'Splash 仍在自动跳转'
 h = chk(HOME, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->showError', '.catch Ljava/lang/Throwable;')
 assert 'HomeActivity;->finish()V' not in h
 assert 'Toast;->show()V' not in h
