@@ -1,0 +1,70 @@
+package com.yuegchat.app;
+
+import android.content.Context;
+import android.util.Log;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.PrintWriter;
+import java.io.StringWriter;
+
+/** 注入主 dex 的崩溃记录器：不新增 classes2.dex、不改 Manifest。
+ *  install() 由 App.onCreate 调用；log() 由 HomeActivity.onCreate 的 catch 分支调用，
+ *  这样被 catch 吞掉的异常也能留下完整堆栈。 */
+public class CrashCatcher {
+    private static final String TAG = "YUEG_DIAG";
+    private static Context app;
+
+    public static void install(Context c) {
+        app = c.getApplicationContext();
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+            public void uncaughtException(Thread t, Throwable e) {
+                log(null, e);
+                if (prev != null) prev.uncaughtException(t, e);
+            }
+        });
+        Log.i(TAG, "CrashCatcher installed");
+    }
+
+    public static void log(Context c, Throwable e) {
+        if (app == null && c != null) app = c.getApplicationContext();
+        StringBuilder sb = new StringBuilder();
+        sb.append("==== YUegChat crash diag ====\n");
+        sb.append("time=").append(System.currentTimeMillis()).append("\n");
+        try {
+            sb.append("sdk=").append(android.os.Build.VERSION.SDK_INT)
+              .append(" model=").append(android.os.Build.MODEL).append("\n");
+        } catch (Throwable ignore) {}
+        StringWriter sw = new StringWriter();
+        PrintWriter pw = new PrintWriter(sw);
+        e.printStackTrace(pw);
+        Throwable k = e.getCause();
+        int n = 0;
+        while (k != null && n++ < 10) {
+            pw.println("--- cause " + n + " ---");
+            k.printStackTrace(pw);
+            k = k.getCause();
+        }
+        pw.flush();
+        sb.append(sw.toString());
+        String text = sb.toString();
+        Log.e(TAG, text);
+        if (app == null) return;
+        try { File d = app.getExternalFilesDir(null); if (d != null) { d.mkdirs(); write(new File(d, "yueg_crash.txt"), text); } } catch (Throwable ignore) {}
+        try { File d = app.getFilesDir(); if (d != null) write(new File(d, "yueg_crash.txt"), text); } catch (Throwable ignore) {}
+        try {
+            File d = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+            if (d != null) { d.mkdirs(); write(new File(d, "yueg_crash.txt"), text); }
+        } catch (Throwable ignore) {}
+    }
+
+    private static void write(File f, String s) {
+        FileOutputStream fo = null;
+        try {
+            fo = new FileOutputStream(f, false);
+            fo.write(s.getBytes("UTF-8"));
+            fo.flush();
+        } catch (Throwable ignored) {
+        } finally { if (fo != null) try { fo.close(); } catch (Exception ignored) {} }
+    }
+}
