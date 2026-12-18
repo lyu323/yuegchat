@@ -26,6 +26,11 @@ public class CrashCatcher {
         Log.i(TAG, "CrashCatcher installed");
     }
 
+    /** 被 catch 吞掉的异常：记录到达 catch 分支及当时的调用栈。 */
+    public static void mark(Context c) {
+        log(c, new Throwable("YUegChat: exception swallowed in HomeActivity.onCreate catch"));
+    }
+
     public static void log(Context c, Throwable e) {
         if (app == null && c != null) app = c.getApplicationContext();
         StringBuilder sb = new StringBuilder();
