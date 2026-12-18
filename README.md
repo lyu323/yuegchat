@@ -40,3 +40,11 @@ YUegChat 项目源码归档（从 APK 反编译后整理，部分代码可能仍
   不再自动跳转主界面，改为显示纯代码落地页（「进入主界面」/「查看崩溃日志」两个按钮）；
   启动链任意异常都留可见界面 + 写 `yueg_crash.txt`，不会再静默闪退
 - 全量审计见 `docs/全量检查与修复报告.md`，使用见 `docs/使用说明.md`
+
+
+## v8 最终修复（当前最新）
+- launcher 主题等长换成 framework `Theme.Material.NoActionBar`（`@android:0103022E`），
+  消除 `android.app.Activity` 与 AppCompat 主题在 `attach` 阶段的分歧；application 主题保持原值
+- `App.attachBaseContext` 最早安装全局崩溃捕获，`attach` 之前抛的异常也会写 `yueg_crash.txt`
+- 复核确认 `androidx.core.app.CoreComponentFactory` 本就在 dex 中，CI 加断言保护其不被误删
+- 全量复验与边界说明见 `docs/最终修复报告.md`
