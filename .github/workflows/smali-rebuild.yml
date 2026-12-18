@@ -60,6 +60,7 @@ jobs:
       - name: 在反编译源码上修改
         run: |
           set -e
+          set -o pipefail
           python3 patch/smali_patch.py work/apkout/smali work/apkout/smali_classes2 2>&1 | tee work/smali_patch.log
           rm -rf work/apkout/smali_classes2
           echo "== 关键改动抽查 =="
