@@ -206,6 +206,35 @@ jobs:
                     b'hhladujqovzvdfih',b'/api/auth/send_code',b'/api/auth/register']:
               assert s not in z.read('classes.dex'),s
           print('外发常量与凭据残留 0')
+          # ---- v6 启动链加固逐项验证 ----
+          def meth(cls,name):
+              return [x for c in d.get_classes() if c.get_name()==cls
+                      for x in c.get_methods() if x.get_name()==name][0]
+          def outs(mm): return [i.get_output() for i in mm.get_code().get_bc().get_instructions()]
+          app=outs(meth('Lcom/yuegchat/app/App;','onCreate'))
+          spl=outs(meth('Lcom/yuegchat/app/SplashActivity;','onCreate'))
+          ha=meth('Lcom/yuegchat/app/activities/HomeActivity;','onCreate')
+          ho=outs(ha)
+          rs=outs(meth('Lcom/yuegchat/app/activities/HomeActivity;','onResume'))
+          bk=outs(meth('Lcom/yuegchat/app/activities/HomeActivity;','onBackPressed'))
+          checks=[
+            ('App 装 CrashCatcher', any('CrashCatcher;->install' in x for x in app)),
+            ('App 有 log 兜底', any('CrashCatcher;->log' in x for x in app)),
+            ('Splash 极简启动', any('CrashCatcher;->goHome' in x for x in spl) and len(spl)<=12),
+            ('Splash 有 showError', any('CrashCatcher;->showError' in x for x in spl)),
+            ('Home 有 showError', any('CrashCatcher;->showError' in x for x in ho)),
+            ('Home catch 接住异常', any('move-exception' in x for x in ho)),
+            ('Home 无 finish', not any('HomeActivity;->finish()V' in x for x in ho)),
+            ('Home 无 Toast', not any('Toast;->show()V' in x for x in ho)),
+            ('Home try 覆盖 super', ha.get_code().get_tries_size()>=1),
+            ('onResume 记录日志', any('CrashCatcher;->log' in x for x in rs)),
+            ('onBackPressed 空检查', any('if-nez' in x for x in bk)),
+            ('SessionManager 免注册', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/SessionManager;','getAccountId')))),
+            ('CryptoUtils 密钥', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/CryptoUtils;','encrypt')))),
+          ]
+          for n,ok in checks: print(' ',('OK  ' if ok else 'FAIL'),n)
+          assert all(ok for _,ok in checks), '启动链加固验证未全通过'
+          print('v6 启动链加固逐项验证通过')
           PY
           mkdir -p release
           cp work/YUegChat-源码修改版.apk release/
