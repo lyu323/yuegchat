@@ -16,3 +16,11 @@ YUegChat 项目源码归档（从 APK 反编译后整理，部分代码可能仍
 - `diag/`：诊断版源码与构建脚本，见 `docs/诊断版与反编译说明.md`
 - 诊断版 APK 以原始 APK 为基底，只改 3 处并追加全局崩溃捕获器，
   用于抓真实崩溃栈定位"一打开就闪退"
+
+
+## 源码级修改版（本轮最终产物）
+- `release/YUegChat-源码修改版.apk`：**装这个**。以原始 APK 为基底，Manifest 与其余 600 条目逐字节一致，单 `classes.dex`，同证书可直接覆盖
+- `patch/smali_patch.py`：apktool 反编译出的 smali 文本级修改（可读可 review）
+- `.github/workflows/smali-rebuild.yml`：反编译→改 smali→回编→清外发常量→重打包签名全流程 CI
+- `diag/CrashCatcher.java` / `diag/classes3.dex`：崩溃捕获器源码与编译产物
+- 详见 `docs/源码级修改版说明.md`（含安装失败根因与逐项验证结果）
