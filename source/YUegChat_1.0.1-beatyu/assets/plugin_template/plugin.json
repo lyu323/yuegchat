@@ -1,0 +1,9 @@
+{
+  "id": "com.yuegchat.hello",
+  "name": "Hello World",
+  "version": "1.0.0",
+  "author": "你的名字",
+  "description": "YUegChat插件示例 — 问候与简单功能演示",
+  "main": "main.js",
+  "permissions": ["terminal","storage"]
+}
