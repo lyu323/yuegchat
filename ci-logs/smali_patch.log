@@ -1,7 +1,29 @@
   Splash invoke-super 行: ['    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V']
   Splash onCreate 头: '.method protected onCreate(Landroid/os/Bundle;)V\n    .locals 17\n\n    move-object/from16 v0, p0\n\n    .line 23\n    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V\n\n    .line 24\n    invoke-virtual/range {p'
-Traceback (most recent call last):
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 80, in <module>
-    assert anchor, 'SplashActivity onCreate super 锚点未找到'
-           ^^^^^^
-AssertionError: SplashActivity onCreate super 锚点未找到
+== smali 诊断 ==
+  .catch 行: []
+  标签: ['catch_0', 'catch_0', 'catch_0']
+  move-exception: []
+  标签 catch_0 附近: '\n    :catch_0\n    const-string v1, "\\ud83d\\udd12 \\u52a0\\u5bc6\\u6d88\\u606f"\n\n    :cond_2\n    :goto_2\n    move-object v6, v1\n\n    .line 603\n    iget-object v1, p0, Lcom/yuegchat/app/activities/HomeActivity;->chatListLayout'
+  SessionManager.getAccountId 片段: .method public getAccountId()Ljava/lang/String; |     .locals 3 |  |     .line 54 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "account_id" |  |     const-string v2, "teg00000000" |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; |  |     mo
+  SessionManager.getUsername 片段: .method public getUsername()Ljava/lang/String; |     .locals 3 |  |     .line 62 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "username" |  |     const-string v2, "teg00000000" |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getString(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String; |  |     move-
+  SessionManager.isLoggedIn 片段: .method public isLoggedIn()Z |     .locals 3 |  |     .line 50 |     iget-object v0, p0, Lcom/yuegchat/app/utils/SessionManager;->prefs:Landroid/content/SharedPreferences; |  |     const-string v1, "is_logged_in" |  |     const/4 v2, 0x1 |  |     invoke-interface {v0, v1, v2}, Landroid/content/SharedPreferences;->getBoolean(Ljava/lang/String;Z)Z |  |     move-result v0 |  |     return v0 | .end method
+  CryptoUtils.encrypt 片段: .method public static encrypt(Ljava/lang/String;)Ljava/lang/String; |     .locals 6 |     .annotation system Ldalvik/annotation/Throws; |         value = { |             Ljava/lang/Exception; |         } |     .end annotation |  |     .line 30 |     new-instance v0, Ljava/security/SecureRandom; |  |     invoke-direct {v0}, Ljava/security/SecureRandom;-><init>()V |  |     const/16 v1, 0x10 |  |     new-array v2, v1, [B |  |     .li
+  CryptoUtils.decrypt 片段: .method public static decrypt(Ljava/lang/String;)Ljava/lang/String; |     .locals 6 |     .annotation system Ldalvik/annotation/Throws; |         value = { |             Ljava/lang/Exception; |         } |     .end annotation |  |     const/4 v0, 0x2 |  |     .line 54 |     invoke-static {p0, v0}, Landroid/util/Base64;->decode(Ljava/lang/String;I)[B |  |     move-result-object p0 |  |     const/16 v1, 0x10 |  |     new-array v2, v
+== smali 源码修改 ==
+  ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
+  ✓ 合并 com/yuegchat/app/CrashCatcher.smali
+  ✓ App.onCreate → CrashCatcher.install
+  ✓ HomeActivity catch → CrashCatcher.mark (稳定锚点)
+  ✓ HomeActivity.onCreate 两处 finish → nop (3 处)
+  ✓ SplashActivity.onCreate → CrashCatcher.goHome（跳过动画与 3 秒 Handler）
+  ✓ SessionManager 免注册登录 + 本地身份 teg00000000
+  ✓ CryptoUtils 默认密钥常量化
+  改动检查 CrashCatcher.install OK
+  改动检查 CrashCatcher.mark OK
+  改动检查 CrashCatcher.goHome OK
+  改动检查 两处 finish OK
+  改动检查 SessionManager OK
+  改动检查 CryptoUtils OK
+  最终文件检查 install/mark/goHome/teg00000000/finish: True True (True, True) True
+自查通过：所有源码级改动均已落地
