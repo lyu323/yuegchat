@@ -165,6 +165,44 @@ jobs:
           echo "== 最终 APK =="
           ls -l work/YUegChat-源码修改版.apk
           sha256sum work/YUegChat-源码修改版.apk
+      - name: 导出重制版源码工程
+        run: |
+          set -e
+          cd work
+          rm -rf remake-src
+          mkdir -p remake-src
+          cp -r apkout/smali apkout/res apkout/AndroidManifest.xml apkout/apktool.yml remake-src/ 2>/dev/null || true
+          cp ../patch/smali_patch.py remake-src/
+          cp ../diag/CrashCatcher.java remake-src/
+          cat > remake-src/README.md <<'EOF'
+# YUegChat 重制版源码工程
+
+这是用 apktool 从原始 APK 反编译出的**可编辑、可回编**的源码工程：
+- `smali/`：3000+ 个 smali 文件（含本轮所有修改与 CrashCatcher）
+- `res/`：完整反编译资源（public.xml 固定了原资源 ID，回编后 ID 不变）
+- `AndroidManifest.xml`：原包的安全版本
+- `apktool.yml`：apktool 工程配置
+- `smali_patch.py`：本轮全部文本级修改（可读可 review）
+- `CrashCatcher.java`：崩溃捕获器源码
+
+## 复现构建
+```
+java -jar apktool_2.10.0.jar b -f -o rebuilt.apk <本目录>
+apksigner sign --ks yuegchat.jks ... --out final.apk rebuilt.apk
+```
+完整自动化见仓库 `.github/workflows/smali-rebuild.yml`。
+EOF
+          zip -q -r YUegChat-重制版源码工程.zip remake-src
+          ls -lh YUegChat-重制版源码工程.zip
+          mkdir -p ../release
+          cp YUegChat-重制版源码工程.zip ../release/
+          cd ..
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          git add -f release/YUegChat-重制版源码工程.zip
+          git commit -m "重制版源码工程 [skip ci]" || echo "无变更"
+          git push || true
+
       - name: 自查与提交
         run: |
           set -e
