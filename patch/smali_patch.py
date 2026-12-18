@@ -130,6 +130,9 @@ def fix_home_oncreate(b):
      '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->showError(Landroid/app/Activity;Ljava/lang/Throwable;)V',
      '',
      '    return-void',
+     '',
+     '    :goto_3',
+     '    return-void',
      '.end method'])
     return b[:i] + tail
 
@@ -255,6 +258,26 @@ sm = read(SESS); cr = read(CRY)
 assert 'teg00000000' in sm and 'teg00000000' in cr
 assert 'if-nez v0, :cond_safe' in read(HOME)
 chk(HOME, 'protected onResume()V', '.catch Ljava/lang/Throwable;', 'CrashCatcher;->log')
+# ---------- 9. 全方法标签完整性（防止 smali 汇编报「label not placed」） ----------
+def label_check(rel, sig):
+    t = chk(rel, sig) if False else None
+    src = read(rel); a, b = method_span(src, sig); body = src[a:b]
+    defs = set(re.findall(r'^\s*:([\w_]+)\s*$', body, re.M))
+    refs = set()
+    for l in body.splitlines():
+        if re.match(r'^\s*:[\w_]+\s*$', l): continue
+        for m in re.finditer(r':([\w_]+)', l):
+            x = m.group(1)
+            if re.match(r'^(L[a-z]|I$|F$|Z$|B$|J$|D$)', x): continue
+            refs.add(x)
+    miss = refs - defs
+    assert not miss, rel + ' ' + sig + ' 未定义标签: ' + str(sorted(miss))
+    return True
+for rel, sig in [(APP,'public onCreate()V'), (SPL,'protected onCreate(Landroid/os/Bundle;)V'),
+                 (HOME,'protected onCreate(Landroid/os/Bundle;)V'), (HOME,'protected onResume()V'),
+                 (HOME,'public onBackPressed()V')]:
+    label_check(rel, sig)
+print('标签完整性检查通过（5 个改动方法）')
 print('== v6 全量加固：smali 源码修改 ==')
 for c in changes: print('  ✓', c)
 print('自查通过：8 类改动全部落地，启动链任一异常都留可见界面')
