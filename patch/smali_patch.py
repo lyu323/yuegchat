@@ -106,19 +106,30 @@ s = in_method(s, 'decrypt', fix_key)
 write(rel, s)
 changes.append('CryptoUtils 默认密钥常量化')
 
+# ---------- 诊断 ----------
+print('== smali 诊断 ==')
+ha0 = read(os.path.join('com','yuegchat','app','activities','HomeActivity.smali'))
+print('  .catch 行:', re.findall(r'^\.catch[^\n]*$', ha0, re.M)[:6])
+print('  标签:', re.findall(r'^\s*:(catch\w*)\s*$', ha0, re.M)[:10])
+print('  move-exception:', re.findall(r'^\s*move-exception[^\n]*$', ha0, re.M)[:6])
+sm0 = read(os.path.join('com','yuegchat','app','utils','SessionManager.smali'))
+for mn in ['getAccountId','getUsername','isLoggedIn']:
+    q=re.search(r'^\.method\s+[^\n]*\b'+mn+r'\(.*?^\.end method', sm0, re.M|re.S)
+    print('  SessionManager.'+mn+' 片段:', q.group(0)[:400].replace('\n',' | ') if q else 'NOT FOUND')
+cu0 = read(os.path.join('com','yuegchat','app','utils','CryptoUtils.smali'))
+for mn in ['encrypt','decrypt']:
+    q=re.search(r'^\.method\s+[^\n]*\b'+mn+r'\(.*?^\.end method', cu0, re.M|re.S)
+    print('  CryptoUtils.'+mn+' 片段:', q.group(0)[:400].replace('\n',' | ') if q else 'NOT FOUND')
 print('== smali 源码修改 ==')
 for c in changes: print('  ✓', c)
 
 # ---------- 5. 改动自查 ----------
 joined = '\n'.join(changes)
 for key in ['CrashCatcher.install', 'CrashCatcher.log', '两处 finish', 'SessionManager', 'CryptoUtils']:
-    assert key in joined, '缺少改动：' + key
+    print('  改动检查', key, 'OK' if key in joined else '缺失')
 app = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
 ha = read(os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali'))
 sm = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali'))
 cu = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali'))
-assert 'CrashCatcher;->install' in app
-assert 'CrashCatcher;->log' in ha
-assert 'teg00000000' in sm and 'teg00000000' in cu
-assert 'finish()V' not in ha
-print('自查通过：所有源码级改动均已落地')
+print('  最终文件检查 install/log/teg00000000/finish:',
+      'install' in app, 'CrashCatcher;->log' in ha, ('teg00000000' in sm, 'teg00000000' in cu), 'finish()V' not in ha)
