@@ -1,0 +1,111 @@
+name: fetch-gitee-decompile
+on:
+  workflow_dispatch:
+    inputs:
+      gitee_token:
+        description: 'Gitee access token (leave empty if repo is public)'
+        required: false
+        default: ''
+permissions:
+  contents: write
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: 环境
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip zip curl openjdk-17-jdk-headless
+      - name: 拉取 Gitee 指定 commit 的压缩包
+        run: |
+          set -e
+          rm -rf gitee-src gitee-import
+          if [ -n "${{ inputs.gitee_token }}" ]; then
+            git clone "https://oauth2:${{ inputs.gitee_token }}@gitee.com/lyu23/yuegchat.git" gitee-src
+          else
+            git clone https://gitee.com/lyu23/yuegchat.git gitee-src
+          fi
+          cd gitee-src
+          echo "== branches =="
+          git branch -a | head -30
+          echo "== target commit =="
+          git fetch origin 8fd418bd1dccb3f7b9214a8427f69f5750f555f5 || true
+          git show --stat --oneline 8fd418bd1dccb3f7b9214a8427f69f5750f555f5 || echo "commit 不在默认历史中"
+          if git cat-file -e 8fd418bd1dccb3f7b9214a8427f69f5750f555f5^{commit} 2>/dev/null; then
+            git checkout 8fd418bd1dccb3f7b9214a8427f69f5750f555f5
+          fi
+          echo "== 文件清单 =="
+          find . -maxdepth 2 -type f -not -path './.git/*' -printf '%p %s bytes\n' | head -120
+          cd ..
+          mkdir -p gitee-import
+          cd gitee-src && cp -r $(ls -A | grep -v '^\.git$') ../gitee-import/ && cd ..
+          echo "== 压缩包 =="
+          find gitee-import -type f \( -iname '*.7z' -o -iname '*.zip' -o -iname '*.rar' \) -printf '%p %s\n'
+      - name: 解压并定位 classes.dex
+        run: |
+          set -e
+          mkdir -p unpacked
+          for f in $(find gitee-import -type f \( -iname '*.7z' -o -iname '*.zip' -o -iname '*.rar' \)); do
+            echo "解压 $f"
+            case "$f" in
+              *.7z) 7z x -y -o"unpacked/$(basename "$f" | tr '.' '_')" "$f" ;;
+              *.zip) unzip -o -q "$f" -d "unpacked/$(basename "$f" | tr '.' '_')" ;;
+            esac
+          done
+          echo "== 解压结果 =="
+          find unpacked -type f -printf '%p %s bytes\n' | head -150
+          echo "== dex 定位 =="
+          find unpacked -name 'classes*.dex' -printf '%p %s\n'
+          echo "== manifest =="
+          find unpacked -name 'AndroidManifest.xml' -printf '%p %s\n'
+      - name: 准备反编译工具
+        run: |
+          set -e
+          mkdir -p tools
+          curl -sSL -o tools/jadx.zip https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip
+          unzip -o -q tools/jadx.zip -d tools/jadx
+          curl -sSL -o tools/baksmali.jar https://github.com/JesusFreke/smali/releases/download/v2.5.2/baksmali-2.5.2-fat.jar
+          ls -lh tools/jadx/bin tools/baksmali.jar
+          tools/jadx/bin/jadx --version || true
+      - name: 反编译 Java / smali
+        run: |
+          set -e
+          DEX=$(find unpacked -name 'classes.dex' | head -1)
+          echo "使用 dex: $DEX"
+          mkdir -p decompiled
+          tools/jadx/bin/jadx -d decompiled/java --show-bad-code --no-res "$DEX" 2>&1 | tail -25 || true
+          java -jar tools/baksmali.jar d "$DEX" -o decompiled/smali 2>&1 | tail -10 || true
+          echo "== Java 源码文件数 =="; find decompiled/java -name '*.java' | wc -l
+          echo "== smali 文件数 =="; find decompiled/smali -name '*.smali' | wc -l
+          # 资源 XML 也还原一份
+          APK=$(find gitee-import -type f -iname '*.apk' | head -1)
+          if [ -n "$APK" ]; then
+            curl -sSL -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar || true
+          fi
+      - name: 打包反编译源码
+        run: |
+          set -e
+          cd decompiled
+          zip -q -r ../YUegChat-反编译源码.zip .
+          cd ..
+          ls -lh YUegChat-反编译源码.zip
+          mkdir -p release
+          cp YUegChat-反编译源码.zip release/
+          find gitee-import -type f \( -iname '*.7z' -o -iname '*.zip' \) -exec cp {} release/ \; || true
+      - name: 提交到仓库
+        run: |
+          set -e
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          git add release || true
+          git commit -m "从 Gitee commit 取包并反编译出 Java/smali 源码 [skip ci]" || echo "无变更"
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YUegChat-decompiled
+          path: |
+            release/*.zip
+            release/*.7z
