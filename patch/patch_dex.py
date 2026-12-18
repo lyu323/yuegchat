@@ -2,7 +2,8 @@
 """YUegChat 本地免注册版 v3 · Dex 修补（可复现，仓库根目录运行）
 
     pip install androguard
-    python3 patch/patch_dex.py
+    python3 patch/patch_dex.py                      # 默认 source/ 原始 dex
+    python3 patch/patch_dex.py in.dex out.dex    # 也可指定任意 dex（smali 重汇编后用）
 
 读取 source/YUegChat_1.0.1-beatyu/classes.dex，做等长指令/字符串替换，
 输出 build/classes_patched.dex。不改 dex 结构、不移动偏移表。
@@ -10,20 +11,20 @@
 v3 要点：账号默认值改成 app 原生格式 teg00000000；
 把 HomeActivity.onCreate 两处 finish() 改成 nop，保证异常时不退出 app。
 """
-import os, struct, zlib, hashlib
+import os, sys, struct, zlib, hashlib
 from androguard.core.dex import DEX as DexParser
 
 W = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEX_PATH = os.path.join(W, 'source', 'YUegChat_1.0.1-beatyu', 'classes.dex')
+DEX_PATH = sys.argv[1] if len(sys.argv) > 1 else os.path.join(W, 'source', 'YUegChat_1.0.1-beatyu', 'classes.dex')
 BUILD = os.path.join(W, 'build')
-OUT = os.path.join(BUILD, 'classes_patched.dex')
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(BUILD, 'classes_patched.dex')
 os.makedirs(BUILD, exist_ok=True)
 
 b = bytearray(open(DEX_PATH, 'rb').read())
 print('读取', DEX_PATH, len(b), 'bytes', hashlib.sha256(bytes(b)).hexdigest()[:16])
 d = DexParser(bytes(b))
 IDX = d.get_strings().index('teg00000000')
-assert IDX == 35713 and IDX < struct.unpack_from('<I', b, 56)[0]
+assert IDX < struct.unpack_from('<I', b, 56)[0] and 'teg00000000' in d.get_strings()
 
 def codeitems():
     for c in d.get_classes():
