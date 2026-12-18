@@ -70,19 +70,16 @@ if n:
     changes.append('HomeActivity.onCreate 两处 finish → nop (%d 处)' % n)
 write(rel, s)
 
-# ---------- 2c. SplashActivity 改走稳定启动器 ----------
+# ---------- 2c. SplashActivity 整体替换为极简稳定启动器 ----------
 rel = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
 p = find(rel); assert p, 'SplashActivity.smali 不存在'
 s_sp = read(rel)
-print('  Splash invoke-super 行:', re.findall(r'^\s*invoke-super[^\n]*$', s_sp, re.M)[:3])
-print('  Splash onCreate 头:', repr(s_sp[s_sp.find('.method protected onCreate'):s_sp.find('.method protected onCreate')+260]))
-anchor = re.search(r'^(\s*)(invoke-super(?:/range)?\s+\{[^\n]*\},[^\n]*->onCreate\(Landroid/os/Bundle;\)V)\s*$', s_sp, re.M)
-assert anchor, 'SplashActivity onCreate super 锚点未找到'
-if 'CrashCatcher;->goHome' not in s_sp:
-    ins = anchor.group(0) + '\n' + anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n' + anchor.group(1) + 'return-void'
-    s_sp = s_sp[:anchor.start()] + ins + s_sp[anchor.end():]
-    changes.append('SplashActivity.onCreate → CrashCatcher.goHome（跳过动画与 3 秒 Handler）')
+mm = re.search(r'^\.method\s+protected\s+onCreate\(Landroid/os/Bundle;\)V.*?^\.end method', s_sp, re.M | re.S)
+assert mm, 'SplashActivity.onCreate 方法体未找到'
+new_m = '.method protected onCreate(Landroid/os/Bundle;)V\n    .locals 0\n\n    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V\n\n    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n\n    return-void\n.end method'
+s_sp = s_sp[:mm.start()] + new_m + s_sp[mm.end():]
 write(rel, s_sp)
+changes.append('SplashActivity.onCreate 整体重制为极简启动器（跳过粒子动画/3秒Handler）')
 
 # ---------- 3. SessionManager ----------
 rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali')
