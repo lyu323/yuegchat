@@ -1,7 +1,12 @@
+== smali 源码修改 ==
+  ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
+  ✓ 合并 com/yuegchat/app/CrashCatcher.smali
+  ✓ App.onCreate → CrashCatcher.install
+  ✓ HomeActivity.onCreate 两处 finish → nop (3 处)
+  ✓ SessionManager 免注册登录 + 本地身份 teg00000000
+  ✓ CryptoUtils 默认密钥常量化
 Traceback (most recent call last):
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 105, in <module>
-    s = in_method(s, 'encrypt', fix_key)
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 88, in in_method
-    assert m, '找不到方法 ' + name
-           ^
-AssertionError: 找不到方法 encrypt
+  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 115, in <module>
+    assert key in joined, '缺少改动：' + key
+           ^^^^^^^^^^^^^
+AssertionError: 缺少改动：CrashCatcher.log
