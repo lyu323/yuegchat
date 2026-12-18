@@ -53,6 +53,33 @@ for root, _, files in os.walk(CC):
             changes.append('合并 ' + rel)
 assert os.path.exists(os.path.join(SM, 'com', 'yuegchat', 'app', 'CrashCatcher.smali'))
 
+# ---------- 0b. 补齐 Manifest 声明的 appComponentFactory ----------
+# Manifest 写了 androidx.core.app.CoreComponentFactory，但 dex 里没有这个类。
+# AOSP 会回退 DEFAULT，厂商 ROM 未必一致：补纯 framework 空壳让实例化成功。
+CCF = os.path.join('androidx', 'core', 'app', 'CoreComponentFactory.smali')
+ccf_src = '\n'.join([
+ '.class public Landroidx/core/app/CoreComponentFactory;',
+ '.super Landroid/app/AppComponentFactory;',
+ '.source "CoreComponentFactory.java"',
+ '',
+ '',
+ '# direct methods',
+ '.method public constructor <init>()V',
+ '    .locals 0',
+ '',
+ '    invoke-direct {p0}, Landroid/app/AppComponentFactory;-><init>()V',
+ '',
+ '    return-void',
+ '.end method',
+ ''])
+if os.path.exists(os.path.join(SM, CCF)):
+    assert 'AppComponentFactory' in read(CCF)
+else:
+    os.makedirs(os.path.join(SM, os.path.dirname(CCF)), exist_ok=True)
+    write(CCF, ccf_src)
+changes.append('补齐 androidx.core.app.CoreComponentFactory 空壳')
+
+
 APP = os.path.join('com', 'yuegchat', 'app', 'App.smali')
 SPL = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
 HOME = os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali')
@@ -83,6 +110,34 @@ APP_ONCREATE = '\n'.join([
  '.end method'])
 edit_method(APP, 'public onCreate()V', lambda b: APP_ONCREATE)
 changes.append('App.onCreate 整体重写：super 后全部指令包在 Throwable 保护内，异常只写日志不冒泡')
+
+# 把崩溃捕获提前到 Application 生命周期最早点
+ABC = '\n'.join([
+ '.method protected attachBaseContext(Landroid/content/Context;)V',
+ '    .locals 1',
+ '',
+ '    :try_start_0',
+ '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->install(Landroid/content/Context;)V',
+ '    :try_end_0',
+ '    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0',
+ '',
+ '    invoke-super {p0, p1}, Landroid/app/Application;->attachBaseContext(Landroid/content/Context;)V',
+ '',
+ '    return-void',
+ '',
+ '    :catch_0',
+ '    move-exception v0',
+ '',
+ '    invoke-super {p0, p1}, Landroid/app/Application;->attachBaseContext(Landroid/content/Context;)V',
+ '',
+ '    return-void',
+ '.end method',
+ ''])
+s_app = read(APP)
+if 'protected attachBaseContext(Landroid/content/Context;)V' not in s_app:
+    write(APP, s_app.rstrip() + '\n\n' + ABC + '\n')
+    changes.append('App.attachBaseContext 提前安装全局崩溃捕获')
+
 
 # ---------- 2. SplashActivity 降级为 framework Activity + 落地页 ----------
 # 去掉 AppCompatActivity 继承链（AppCompatDelegate 初始化是最大的未受控外部代码）
@@ -261,6 +316,8 @@ def chk(rel, sig, *keys):
 chk(APP, 'public onCreate()V', 'CrashCatcher;->install', '.catch Ljava/lang/Throwable;', ':try_start_0')
 chk(SPL, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->showBootScreen', 'CrashCatcher;->install', 'CrashCatcher;->failsafe', '.catch Ljava/lang/Throwable;', 'Landroid/app/Activity;->onCreate')
 assert '.super Landroid/app/Activity;' in read(SPL), 'SplashActivity 未降级为 framework Activity'
+assert os.path.exists(os.path.join(SM, CCF)), 'CoreComponentFactory 空壳缺失'
+assert 'protected attachBaseContext(Landroid/content/Context;)V' in read(APP), 'attachBaseContext 缺失'
 assert 'CrashCatcher;->goHome' not in read(SPL).split('.method protected onCreate')[1].split('.end method')[0], 'Splash 仍在自动跳转'
 h = chk(HOME, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->showError', '.catch Ljava/lang/Throwable;')
 assert 'HomeActivity;->finish()V' not in h
