@@ -1,3 +1,4 @@
+标签完整性检查通过（5 个改动方法）
 == v6 全量加固：smali 源码修改 ==
   ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
   ✓ 合并 com/yuegchat/app/CrashCatcher.smali
