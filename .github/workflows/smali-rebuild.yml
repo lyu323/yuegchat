@@ -227,8 +227,11 @@ jobs:
           checks=[
             ('App 装 CrashCatcher', any('CrashCatcher;->install' in x for x in app)),
             ('App 有 log 兜底', any('CrashCatcher;->log' in x for x in app)),
-            ('Splash 极简启动', any('CrashCatcher;->goHome' in x for x in spl) and len(spl)<=12),
-            ('Splash 有 showError', any('CrashCatcher;->showError' in x for x in spl)),
+            ('Splash 显示落地页', any('CrashCatcher;->showBootScreen' in x for x in spl) and len(spl)<=12),
+            ('Splash 不自动跳转', not any('CrashCatcher;->goHome' in x or 'HomeActivity' in x for x in spl)),
+            ('Splash 装崩溃捕获', any('CrashCatcher;->install' in x for x in spl)),
+            ('Splash 有 failsafe', any('CrashCatcher;->failsafe' in x for x in spl)),
+            ('Splash 降级 framework Activity', next(c.get_superclassname() for c in d.get_classes() if c.get_name()=='Lcom/yuegchat/app/SplashActivity;')=='Landroid/app/Activity;'),
             ('Home 有 showError', any('CrashCatcher;->showError' in x for x in ho)),
             ('Home catch 接住异常', 'move-exception' in nms(ha)),
             ('Home 无 finish', not any('HomeActivity;->finish()V' in x for x in ho)),
