@@ -139,6 +139,18 @@ jobs:
           zi=zipfile.ZipFile(rebuilt)
           # Manifest 用原包的安全版本（compileSdkVersionCodename=12，无未来平台代号）
           man=zo.read('AndroidManifest.xml')
+          # v8：launcher 已降级为 android.app.Activity，但 Manifest 仍给它 AppCompat 系
+          # Theme.Splash(MaterialComponents.DayNight)。attach 阶段 PhoneWindow 会解析该主题，
+          # framework Activity + AppCompat 主题存在分歧风险。等长换成 framework 主题：
+          # @android:style/Theme.Material.NoActionBar = 0x0103022e（公共资源 ID，跨版本稳定）。
+          # application 的 theme 保持 0x7f1001d2 不动，供其余 AppCompatActivity 使用。
+          import struct
+          old_t=struct.pack('<I',0x7f1001d3); new_t=struct.pack('<I',0x0103022e)
+          assert man.count(old_t)==1, 'launcher theme 引用命中数异常'
+          assert man.count(struct.pack('<I',0x7f1001d2))==1, 'application theme 应保持原值'
+          man=man.replace(old_t,new_t)
+          assert len(man)==len(zo.read('AndroidManifest.xml')), 'Manifest 必须等长'
+          print('Manifest launcher theme -> 0x0103022e (framework Theme.Material.NoActionBar)')
           with zipfile.ZipFile(out,'w') as o:
               for info in zi.infolist():
                   rel=info.filename
@@ -207,7 +219,14 @@ jobs:
           print('类数',len(cs))
           assert 'Lcom/yuegchat/app/CrashCatcher;' in cs
           assert 'Lcom/yuegchat/app/App;' in cs
-          print('CrashCatcher 已合入主 dex，无 classes2.dex，Manifest 未改')
+          print('CrashCatcher 已合入主 dex，无 classes2.dex')
+          assert 'Landroidx/core/app/CoreComponentFactory;' in cs, '缺 CoreComponentFactory 空壳'
+          print('CoreComponentFactory 空壳已合入（Manifest 声明的类现在真实存在）')
+          import struct
+          man=z.read('AndroidManifest.xml')
+          assert man.count(struct.pack('<I',0x0103022e))==1, 'launcher 未换 framework 主题'
+          assert man.count(struct.pack('<I',0x7f1001d2))==1, 'application 主题被误改'
+          print('Manifest：launcher 用 framework 主题，application 主题保持原值')
           for s in [b'yuegchat.huanyu1823.asia',b'smtp.qq.com',b'3013884522@qq.com',
                     b'hhladujqovzvdfih',b'/api/auth/send_code',b'/api/auth/register']:
               assert s not in z.read('classes.dex'),s
@@ -241,10 +260,12 @@ jobs:
             ('onBackPressed 空检查', 'if-nez' in nms(meth('Lcom/yuegchat/app/activities/HomeActivity;','onBackPressed'))),
             ('SessionManager 免注册', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/SessionManager;','getAccountId')))),
             ('CryptoUtils 密钥', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/CryptoUtils;','encrypt')))),
+            ('App 最早装捕获', 'attachBaseContext' in [m.get_name() for c in d.get_classes() if c.get_name()=='Lcom/yuegchat/app/App;' for m in c.get_methods()]),
+            ('CoreComponentFactory 父类正确', next(c.get_superclassname() for c in d.get_classes() if c.get_name()=='Landroidx/core/app/CoreComponentFactory;')=='Landroid/app/AppComponentFactory;'),
           ]
           for n,ok in checks: print(' ',('OK  ' if ok else 'FAIL'),n)
           assert all(ok for _,ok in checks), '启动链加固验证未全通过'
-          print('v6 启动链加固逐项验证通过')
+          print('v8 启动链加固逐项验证通过')
           PY
           mkdir -p release
           cp work/YUegChat-源码修改版.apk release/
