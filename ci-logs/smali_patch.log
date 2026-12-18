@@ -2,7 +2,9 @@
 == v6 全量加固：smali 源码修改 ==
   ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
   ✓ 合并 com/yuegchat/app/CrashCatcher.smali
+  ✓ 补齐 androidx.core.app.CoreComponentFactory 空壳
   ✓ App.onCreate 整体重写：super 后全部指令包在 Throwable 保护内，异常只写日志不冒泡
+  ✓ App.attachBaseContext 提前安装全局崩溃捕获
   ✓ SplashActivity 降级继承 android.app.Activity；onCreate 只装崩溃捕获 + 显示落地页，Throwable 兜底
   ✓ 取消自动跳转：主界面由落地页按钮触发，不再出现「打开即闪退」
   ✓ HomeActivity.onCreate：try 起点前移覆盖 super.onCreate、catch 改 Throwable、catch 显示可见界面
