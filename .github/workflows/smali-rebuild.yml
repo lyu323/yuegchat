@@ -61,6 +61,12 @@ jobs:
         run: |
           set -e
           set -o pipefail
+          mkdir -p work/orig
+          cp work/apkout/smali/com/yuegchat/app/App.smali work/orig/
+          cp work/apkout/smali/com/yuegchat/app/SplashActivity.smali work/orig/
+          cp work/apkout/smali/com/yuegchat/app/activities/HomeActivity.smali work/orig/HomeActivity.smali
+          cp work/apkout/smali/com/yuegchat/app/utils/SessionManager.smali work/orig/
+          cp work/apkout/smali/com/yuegchat/app/utils/CryptoUtils.smali work/orig/
           python3 patch/smali_patch.py work/apkout/smali work/apkout/smali_classes2 2>&1 | tee work/smali_patch.log
           rm -rf work/apkout/smali_classes2
           echo "== 关键改动抽查 =="
@@ -254,6 +260,7 @@ jobs:
           set -e
           mkdir -p ci-logs
           for f in work/smali_patch.log work/apktool_d.log work/verify.log work/badging.log work/apktool_b.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
+          for f in work/orig/*.smali; do [ -f "$f" ] && cp "$f" ci-logs/orig_"$(basename "$f")" || true; done
           [ -f work/YUegChat-源码修改版.apk ] && cp work/YUegChat-源码修改版.apk ci-logs/ || true
           echo "run=${{ github.run_id }}" > ci-logs/info.txt
           git config user.name lyu323
