@@ -1,0 +1,162 @@
+name: smali-rebuild
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  rebuild:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: 环境
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq p7zip-full unzip zip apksigner openjdk-17-jdk-headless python3-pip
+          pip3 install --quiet androguard
+          echo "== apksigner =="; apksigner version || true
+      - name: 准备 baksmali / smali
+        run: |
+          set -e
+          mkdir -p tools
+          for spec in "baksmali https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2-fat.jar" \
+                      "smali https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2-fat.jar"; do
+            set -- $spec; name=$1; url=$2
+            curl -sSL --retry 3 -o "tools/$name.jar" "$url"
+            echo "$name.jar $(stat -c%s tools/$name.jar) bytes"
+            test $(stat -c%s "tools/$name.jar") -gt 200000
+          done
+          echo "== baksmali help =="; java -jar tools/baksmali.jar --help 2>&1 | head -25 || true
+          echo "== smali help =="; java -jar tools/smali.jar --help 2>&1 | head -25 || true
+      - name: 取原始 APK
+        run: |
+          set -e
+          rm -rf work && mkdir -p work
+          7z x -y -owork release/YUegChat_1.0.1-beatyu.apk.7z
+          ls -l work/*.apk
+      - name: 反编译为 smali 源码
+        run: |
+          set -e
+          cd work
+          unzip -o -q YUegChat_1.0.1-beatyu.apk classes.dex -d orig
+          java -jar ../tools/baksmali.jar d orig/classes.dex -o smali_out 2>&1 | tail -20
+          echo "== smali 文件数 =="; find smali_out -name '*.smali' | wc -l
+          test $(find smali_out -name '*.smali' | wc -l) -gt 3000
+          java -jar ../tools/baksmali.jar d ../diag/classes3.dex -o cc_smali 2>&1 | tail -10
+          echo "== CrashCatcher smali =="; find cc_smali -name '*.smali'
+      - name: 在反编译源码上修改
+        run: |
+          set -e
+          python3 patch/smali_patch.py work/smali_out work/cc_smali
+          echo "== 关键改动抽查 =="
+          grep -n "CrashCatcher" work/smali_out/com/yuegchat/app/App.smali
+          grep -n "CrashCatcher\|nop" work/smali_out/com/yuegchat/app/activities/HomeActivity.smali | head -12
+          grep -n "teg00000000\|0x1" work/smali_out/com/yuegchat/app/utils/SessionManager.smali | head -10
+      - name: 汇编回单个 classes.dex
+        run: |
+          set -e
+          cd work
+          java -jar ../tools/smali.jar a smali_out -o classes_new.dex 2>&1 | tail -25
+          ls -l classes_new.dex
+          python3 - <<'PY'
+          import struct,zlib,hashlib
+          b=open('classes_new.dex','rb').read()
+          assert b[:8] in (b'dex\n035\x00',b'dex\n037\x00',b'dex\n038\x00',b'dex\n039\x00'),b[:8]
+          assert b[12:32]==hashlib.sha1(b[32:]).digest()
+          assert struct.unpack('<I',b[8:12])[0]==zlib.adler32(b[12:])&0xffffffff
+          print('dex 头校验通过',len(b),'bytes')
+          PY
+      - name: 等长字符串清理（后端/邮件/凭据）
+        run: |
+          set -e
+          python3 - <<'PY'
+          p='work/classes_new.dex'
+          b=bytearray(open(p,'rb').read())
+          repl={
+            b'http://yuegchat.huanyu1823.asia/api/app_sync': b'http://127.0.0.1'+b'/'*28,
+            b'http://yuegchat.huanyu1823.asia':              b'http://127.0.0.1'+b'/'*15,
+            b'https://yuegchat.huanyu1823.asia':             b'https://127.0.0.1'+b'/'*15,
+            b'smtp.qq.com':                                 b'127.0.0.1:0',
+            b'3013884522@qq.com':                           b'nobody1@127.0.0.1',
+            b'hhladujqovzvdfih':                            b'0000000000000000',
+            b'/api/auth/send_code':                         b'/api/auth/disabled_',
+            b'/api/auth/register':                          b'/api/auth/local___',
+          }
+          import struct,zlib,hashlib
+          for o,n in repl.items():
+              assert len(o)==len(n)
+              c=bytes(b).count(o)
+              if c: b=bytearray(bytes(b).replace(o,n))
+              print(' ',o.decode(),'命中',c)
+          b[12:32]=hashlib.sha1(bytes(b[32:])).digest()
+          b[8:12]=struct.pack('<I',zlib.adler32(bytes(b[12:]))&0xffffffff)
+          open(p,'wb').write(bytes(b))
+          print('最终 classes.dex',len(b),hashlib.sha256(bytes(b)).hexdigest())
+          PY
+      - name: 重打包并签名（与原始 APK 结构完全一致）
+        run: |
+          set -e
+          python3 - <<'PY'
+          import zipfile,os
+          base='work/YUegChat_1.0.1-beatyu.apk'; out='work/unsigned.apk'
+          dex=open('work/classes_new.dex','rb').read()
+          skip={'META-INF/MANIFEST.MF','META-INF/TESTKEY.SF','META-INF/TESTKEY.RSA'}
+          zi=zipfile.ZipFile(base)
+          with zipfile.ZipFile(out,'w') as o:
+              for info in zi.infolist():
+                  rel=info.filename
+                  if rel in skip: continue
+                  data=dex if rel=='classes.dex' else zi.read(rel)
+                  n=zipfile.ZipInfo(rel,date_time=info.date_time)
+                  n.compress_type=info.compress_type
+                  n.external_attr=info.external_attr; n.internal_attr=info.internal_attr
+                  n.create_system=info.create_system; n.comment=info.comment
+                  if info.extra:n.extra=info.extra
+                  o.writestr(n,data)
+          print('unsigned',os.path.getsize(out))
+          # 断言：除 classes.dex 外所有条目逐字节一致
+          z=zipfile.ZipFile(out)
+          diff=[i.filename for i in zi.infolist() if i.filename not in skip
+                and i.filename!='classes.dex' and zi.read(i.filename)!=z.read(i.filename)]
+          print('其余条目差异数',len(diff));assert not diff
+          PY
+          apksigner sign --ks signing/yuegchat.jks --ks-pass pass:navhub2026 \
+            --key-pass pass:navhub2026 --min-sdk-version 21 \
+            --v1-signing-enabled true --v2-signing-enabled true \
+            --out work/YUegChat-源码修改版.apk work/unsigned.apk
+          apksigner verify --verbose work/YUegChat-源码修改版.apk
+          echo "== 最终 APK =="
+          ls -l work/YUegChat-源码修改版.apk
+          sha256sum work/YUegChat-源码修改版.apk
+      - name: 自查与提交
+        run: |
+          set -e
+          python3 - <<'PY'
+          import zipfile,hashlib
+          from androguard.core.dex import DEX
+          p='work/YUegChat-源码修改版.apk'; z=zipfile.ZipFile(p)
+          names=[n for n in z.namelist() if n.startswith('classes') and n.endswith('.dex')]
+          print('dex 条目',names); assert names==['classes.dex']
+          d=DEX(z.read('classes.dex'))
+          cs=[c.get_name() for c in d.get_classes()]
+          print('类数',len(cs))
+          assert 'Lcom/yuegchat/app/CrashCatcher;' in cs
+          assert 'Lcom/yuegchat/app/App;' in cs
+          print('CrashCatcher 已合入主 dex，无 classes2.dex，Manifest 未改')
+          for s in [b'yuegchat.huanyu1823.asia',b'smtp.qq.com',b'3013884522@qq.com',
+                    b'hhladujqovzvdfih',b'/api/auth/send_code',b'/api/auth/register']:
+              assert s not in z.read('classes.dex'),s
+          print('外发常量与凭据残留 0')
+          PY
+          mkdir -p release
+          cp work/YUegChat-源码修改版.apk release/
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          git add release/YUegChat-源码修改版.apk
+          git commit -m "smali 源码级修改重建 APK [skip ci]" || echo "无变更"
+          git push
+      - uses: actions/upload-artifact@v4
+        with:
+          name: YUegChat-smali-rebuilt
+          path: release/YUegChat-源码修改版.apk
