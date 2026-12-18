@@ -16,19 +16,14 @@ jobs:
           sudo apt-get install -y -qq p7zip-full unzip zip apksigner openjdk-17-jdk-headless python3-pip
           pip3 install --quiet androguard
           echo "== apksigner =="; apksigner version || true
-      - name: 准备 baksmali / smali
+      - name: 准备 apktool
         run: |
           set -e
           mkdir -p tools
-          for spec in "baksmali https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2-fat.jar" \
-                      "smali https://repo1.maven.org/maven2/org/smali/smali/2.5.2/smali-2.5.2-fat.jar"; do
-            set -- $spec; name=$1; url=$2
-            curl -sSL --retry 3 -o "tools/$name.jar" "$url"
-            echo "$name.jar $(stat -c%s tools/$name.jar) bytes"
-            test $(stat -c%s "tools/$name.jar") -gt 200000
-          done
-          echo "== baksmali help =="; java -jar tools/baksmali.jar --help 2>&1 | head -25 || true
-          echo "== smali help =="; java -jar tools/smali.jar --help 2>&1 | head -25 || true
+          curl -sSL --retry 3 -o tools/apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v2.10.0/apktool_2.10.0.jar
+          echo "apktool.jar $(stat -c%s tools/apktool.jar) bytes"
+          test $(stat -c%s tools/apktool.jar) -gt 1000000
+          java -jar tools/apktool.jar --version
       - name: 取原始 APK
         run: |
           set -e
@@ -39,33 +34,62 @@ jobs:
         run: |
           set -e
           cd work
-          unzip -o -q YUegChat_1.0.1-beatyu.apk classes.dex -d orig
-          java -jar ../tools/baksmali.jar d orig/classes.dex -o smali_out 2>&1 | tail -20
-          echo "== smali 文件数 =="; find smali_out -name '*.smali' | wc -l
-          test $(find smali_out -name '*.smali' | wc -l) -gt 3000
-          java -jar ../tools/baksmali.jar d ../diag/classes3.dex -o cc_smali 2>&1 | tail -10
-          echo "== CrashCatcher smali =="; find cc_smali -name '*.smali'
+          # 把 CrashCatcher 的 dex 伪装成 classes2.dex 一起交给 apktool 反编译，
+          # 这样两个 dex 都变成可读 smali，最后合并回单个 classes.dex
+          python3 - <<'PY'
+          import zipfile,os
+          base='YUegChat_1.0.1-beatyu.apk'; out='injected.apk'
+          d2=open('../diag/classes3.dex','rb').read()
+          zi=zipfile.ZipFile(base)
+          with zipfile.ZipFile(out,'w') as o:
+              for i in zi.infolist():
+                  n=zipfile.ZipInfo(i.filename,date_time=i.date_time)
+                  n.compress_type=i.compress_type; n.external_attr=i.external_attr
+                  n.internal_attr=i.internal_attr; n.create_system=i.create_system
+                  if i.extra:n.extra=i.extra
+                  o.writestr(n,zi.read(i.filename))
+              n=zipfile.ZipInfo('classes2.dex'); n.compress_type=zipfile.ZIP_DEFLATED
+              o.writestr(n,d2)
+          print('injected.apk',os.path.getsize(out))
+          PY
+          java -jar ../tools/apktool.jar d -s -f -o apkout injected.apk 2>&1 | tail -25
+          echo "== smali 目录 =="; ls -1 apkout | head -20
+          echo "== 主 smali 文件数 =="; find apkout/smali -name '*.smali' | wc -l
+          test $(find apkout/smali -name '*.smali' | wc -l) -gt 3000
+          echo "== CrashCatcher smali =="; find apkout/smali_classes2 -name '*.smali'
       - name: 在反编译源码上修改
         run: |
           set -e
-          python3 patch/smali_patch.py work/smali_out work/cc_smali
+          python3 patch/smali_patch.py work/apkout/smali work/apkout/smali_classes2
+          rm -rf work/apkout/smali_classes2
           echo "== 关键改动抽查 =="
-          grep -n "CrashCatcher" work/smali_out/com/yuegchat/app/App.smali
-          grep -n "CrashCatcher\|nop" work/smali_out/com/yuegchat/app/activities/HomeActivity.smali | head -12
-          grep -n "teg00000000\|0x1" work/smali_out/com/yuegchat/app/utils/SessionManager.smali | head -10
+          grep -n "CrashCatcher" work/apkout/smali/com/yuegchat/app/App.smali
+          grep -n "CrashCatcher\|nop" work/apkout/smali/com/yuegchat/app/activities/HomeActivity.smali | head -12
+          grep -n "teg00000000\|0x1" work/apkout/smali/com/yuegchat/app/utils/SessionManager.smali | head -10
       - name: 汇编回单个 classes.dex
         run: |
           set -e
           cd work
-          java -jar ../tools/smali.jar a smali_out -o classes_new.dex 2>&1 | tail -25
-          ls -l classes_new.dex
+          java -jar ../tools/apktool.jar b -f -o rebuilt.apk apkout 2>&1 | tail -30 || true
+          echo "== 候选 dex =="; find apkout/build -name 'classes*.dex' -printf '%p %s\n' 2>/dev/null; unzip -l rebuilt.apk 2>/dev/null | grep 'classes.*dex' || true
           python3 - <<'PY'
-          import struct,zlib,hashlib
+          import zipfile,os,struct,zlib,hashlib,shutil
+          cand=[]
+          if os.path.exists('rebuilt.apk'):
+              try:
+                  z=zipfile.ZipFile('rebuilt.apk')
+                  if 'classes.dex' in z.namelist():
+                      open('classes_new.dex','wb').write(z.read('classes.dex'));cand.append('rebuilt.apk')
+              except Exception as e:print('rebuilt 读取失败',e)
+          if not cand:
+              p='apkout/build/apk/classes.dex'
+              if os.path.exists(p): shutil.copyfile(p,'classes_new.dex');cand.append(p)
+          assert cand,'找不到汇编出的 classes.dex'
           b=open('classes_new.dex','rb').read()
           assert b[:8] in (b'dex\n035\x00',b'dex\n037\x00',b'dex\n038\x00',b'dex\n039\x00'),b[:8]
           assert b[12:32]==hashlib.sha1(b[32:]).digest()
           assert struct.unpack('<I',b[8:12])[0]==zlib.adler32(b[12:])&0xffffffff
-          print('dex 头校验通过',len(b),'bytes')
+          print('classes_new.dex 来自',cand[0],len(b),'bytes，dex 头校验通过')
           PY
       - name: 等长字符串清理（后端/邮件/凭据）
         run: |
