@@ -26,6 +26,20 @@ public class CrashCatcher {
         Log.i(TAG, "CrashCatcher installed");
     }
 
+    /** 重制版启动器：跳过 Splash 的动画与 3 秒 Handler，直接进主界面。
+     *  用 setClassName 字符串，不引用 HomeActivity.class，保持本类可独立编译。 */
+    public static void goHome(android.app.Activity a) {
+        try {
+            android.content.Intent i = new android.content.Intent();
+            i.setClassName(a, "com.yuegchat.app.activities.HomeActivity");
+            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(i);
+            a.finish();
+        } catch (Throwable e) {
+            log(a, e);
+        }
+    }
+
     /** 被 catch 吞掉的异常：记录到达 catch 分支及当时的调用栈。 */
     public static void mark(Context c) {
         log(c, new Throwable("YUegChat: exception swallowed in HomeActivity.onCreate catch"));
