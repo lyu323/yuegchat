@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 37, in <module>
+    assert os.path.exists(os.path.join(dst, 'CrashCatcher.smali'))
+           ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError
