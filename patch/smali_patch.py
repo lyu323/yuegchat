@@ -116,6 +116,11 @@ def fix_home_oncreate(b):
     b = re.sub(r'^(\s*\.locals\s+\d+\s*\n)', r'\1\n    :try_start_0\n', b, count=1, flags=re.M)
     b = b.replace('    :try_start_0\n    invoke-static {p0}, Lcom/yuegchat/app/utils/SessionManager;->getInstance',
                   '    invoke-static {p0}, Lcom/yuegchat/app/utils/SessionManager;->getInstance', 1)
+    # 3b2. try 块里「账号为空 → 跳登录页 + finish」的 finish 改 nop，
+    #      保证异常/空身份时界面不被主动关掉（原始 smali 与已改 smali 均幂等）
+    fin = '    invoke-virtual {p0}, Lcom/yuegchat/app/activities/HomeActivity;->finish()V'
+    b = b.replace(fin, '    nop\n    nop\n    nop')
+
     # 3c. catch 分支整体替换
     i = b.find('    :catch_0')
     assert i > 0, 'onCreate 找不到 :catch_0'
@@ -134,26 +139,42 @@ assert b.find(':try_start_0') < b.find('invoke-super {p0, p1}')
 assert 'HomeActivity;->finish()V' not in b
 changes.append('HomeActivity.onCreate：try 起点前移覆盖 super.onCreate、catch 改 Throwable、catch 显示可见界面')
 
-# ---------- 4. onResume：catch Throwable + 写日志 ----------
-def fix_resume(b):
-    b = b.replace('.catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0',
-                  '.catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0')
-    b = b.replace('''    nop
-
-    :catch_0
-    :cond_1
-    :goto_0''', '''    :goto_0
-    return-void
-
-    :catch_0
-    move-exception v0
-    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V
-
-    :cond_1''')
-    return b
-b = edit_method(HOME, 'protected onResume()V', fix_resume)
-assert '.catch Ljava/lang/Throwable;' in b
-changes.append('HomeActivity.onResume：catch 改 Throwable 并记录日志，避免 Error 冒泡')
+# ---------- 4. onResume 整体重写：Throwable 保护 + 日志 ----------
+RESUME = '\n'.join([
+ '.method protected onResume()V',
+ '    .locals 1',
+ '',
+ '    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onResume()V',
+ '',
+ '    :try_start_0',
+ '    invoke-static {p0}, Lcom/yuegchat/app/utils/SessionManager;->getInstance(Landroid/content/Context;)Lcom/yuegchat/app/utils/SessionManager;',
+ '',
+ '    move-result-object v0',
+ '',
+ '    invoke-virtual {v0}, Lcom/yuegchat/app/utils/SessionManager;->getAccountId()Ljava/lang/String;',
+ '',
+ '    move-result-object v0',
+ '',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->loadUserInfo()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshChatList()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshFriendsList()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshCommunity()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshMoments()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshTerminal()V',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/activities/HomeActivity;->refreshProfile()V',
+ '    :try_end_0',
+ '    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0',
+ '',
+ '    return-void',
+ '',
+ '    :catch_0',
+ '    move-exception v0',
+ '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V',
+ '',
+ '    return-void',
+ '.end method'])
+edit_method(HOME, 'protected onResume()V', lambda b: RESUME)
+changes.append('HomeActivity.onResume 整体重写：catch 改 Throwable 并记录日志，避免 Error 冒泡')
 
 # ---------- 5. onBackPressed：drawerLayout 空检查 ----------
 BACK = '\n'.join([
@@ -233,6 +254,7 @@ assert h.find(':try_start_0') < h.find('invoke-super {p0, p1}')
 sm = read(SESS); cr = read(CRY)
 assert 'teg00000000' in sm and 'teg00000000' in cr
 assert 'if-nez v0, :cond_safe' in read(HOME)
+chk(HOME, 'protected onResume()V', '.catch Ljava/lang/Throwable;', 'CrashCatcher;->log')
 print('== v6 全量加固：smali 源码修改 ==')
 for c in changes: print('  ✓', c)
 print('自查通过：8 类改动全部落地，启动链任一异常都留可见界面')
