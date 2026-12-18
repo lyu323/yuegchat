@@ -156,7 +156,8 @@ jobs:
       - name: 自查与提交
         run: |
           set -e
-          python3 - <<'PY'
+          set -o pipefail
+          python3 - <<'PY' 2>&1 | tee work/verify.log
           import zipfile,hashlib
           from androguard.core.dex import DEX
           p='work/YUegChat-源码修改版.apk'; z=zipfile.ZipFile(p)
@@ -190,7 +191,8 @@ jobs:
         run: |
           set -e
           mkdir -p ci-logs
-          for f in work/smali_patch.log work/apktool_d.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
+          for f in work/smali_patch.log work/apktool_d.log work/verify.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
+          [ -f work/YUegChat-源码修改版.apk ] && cp work/YUegChat-源码修改版.apk ci-logs/ || true
           echo "run=${{ github.run_id }}" > ci-logs/info.txt
           git config user.name lyu323
           git config user.email lyu323@users.noreply.github.com
