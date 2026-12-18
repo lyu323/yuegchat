@@ -1,5 +1,3 @@
-  Splash invoke-super 行: ['    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V']
-  Splash onCreate 头: '.method protected onCreate(Landroid/os/Bundle;)V\n    .locals 17\n\n    move-object/from16 v0, p0\n\n    .line 23\n    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V\n\n    .line 24\n    invoke-virtual/range {p'
 == smali 诊断 ==
   .catch 行: []
   标签: ['catch_0', 'catch_0', 'catch_0']
@@ -16,12 +14,12 @@
   ✓ App.onCreate → CrashCatcher.install
   ✓ HomeActivity catch → CrashCatcher.mark (稳定锚点)
   ✓ HomeActivity.onCreate 两处 finish → nop (3 处)
-  ✓ SplashActivity.onCreate → CrashCatcher.goHome（跳过动画与 3 秒 Handler）
+  ✓ SplashActivity.onCreate 整体重制为极简启动器（跳过粒子动画/3秒Handler）
   ✓ SessionManager 免注册登录 + 本地身份 teg00000000
   ✓ CryptoUtils 默认密钥常量化
   改动检查 CrashCatcher.install OK
   改动检查 CrashCatcher.mark OK
-  改动检查 CrashCatcher.goHome OK
+  改动检查 CrashCatcher.goHome 缺失
   改动检查 两处 finish OK
   改动检查 SessionManager OK
   改动检查 CryptoUtils OK
