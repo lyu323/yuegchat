@@ -217,6 +217,7 @@ jobs:
               return [x for c in d.get_classes() if c.get_name()==cls
                       for x in c.get_methods() if x.get_name()==name][0]
           def outs(mm): return [i.get_output() for i in mm.get_code().get_bc().get_instructions()]
+          def nms(mm): return [i.get_name() for i in mm.get_code().get_bc().get_instructions()]
           app=outs(meth('Lcom/yuegchat/app/App;','onCreate'))
           spl=outs(meth('Lcom/yuegchat/app/SplashActivity;','onCreate'))
           ha=meth('Lcom/yuegchat/app/activities/HomeActivity;','onCreate')
@@ -229,12 +230,12 @@ jobs:
             ('Splash 极简启动', any('CrashCatcher;->goHome' in x for x in spl) and len(spl)<=12),
             ('Splash 有 showError', any('CrashCatcher;->showError' in x for x in spl)),
             ('Home 有 showError', any('CrashCatcher;->showError' in x for x in ho)),
-            ('Home catch 接住异常', any('move-exception' in x for x in ho)),
+            ('Home catch 接住异常', 'move-exception' in nms(ha)),
             ('Home 无 finish', not any('HomeActivity;->finish()V' in x for x in ho)),
             ('Home 无 Toast', not any('Toast;->show()V' in x for x in ho)),
             ('Home try 覆盖 super', ha.get_code().get_tries_size()>=1),
             ('onResume 记录日志', any('CrashCatcher;->log' in x for x in rs)),
-            ('onBackPressed 空检查', any('if-nez' in x for x in bk)),
+            ('onBackPressed 空检查', any('cond_safe' in x for x in bk)),
             ('SessionManager 免注册', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/SessionManager;','getAccountId')))),
             ('CryptoUtils 密钥', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/CryptoUtils;','encrypt')))),
           ]
