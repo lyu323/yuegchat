@@ -178,7 +178,7 @@ jobs:
           cp work/YUegChat-源码修改版.apk release/
           git config user.name lyu323
           git config user.email lyu323@users.noreply.github.com
-          git add release/YUegChat-源码修改版.apk
+          git add -f release/YUegChat-源码修改版.apk
           git commit -m "smali 源码级修改重建 APK [skip ci]" || echo "无变更"
           git push
       - uses: actions/upload-artifact@v4
@@ -196,6 +196,6 @@ jobs:
           echo "run=${{ github.run_id }}" > ci-logs/info.txt
           git config user.name lyu323
           git config user.email lyu323@users.noreply.github.com
-          git add ci-logs || true
+          git add -f ci-logs || true
           git commit -m "CI 日志 [skip ci]" || echo "无日志变更"
           git push || true
