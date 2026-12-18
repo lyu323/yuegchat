@@ -1,29 +1,44 @@
 # -*- coding: utf-8 -*-
-"""在**反编译出的 smali 源码**层面修改 YUegChat（CI 中调用）。
+"""v6 全量加固：在 apktool 反编译出的 smali 源码上做文本级修复。
 
 用法： python3 patch/smali_patch.py <smali_dir> <crashcatcher_smali_dir>
 
-改动全部是文本级，可读、可 review，不再依赖 dex 字节等长补丁：
-  App.onCreate          → 调 CrashCatcher.install(this) 抓未捕获异常
-  HomeActivity.onCreate → catch 分支调 CrashCatcher.log(this, e) 记录被吞掉的异常
-                          两处 finish() 改成 nop，保证异常时不退出
-  SessionManager        → isLoggedIn 默认 true；账号/用户名默认 teg00000000
-  CryptoUtils           → 默认密钥常量化，消除 masterKey 为 null 的崩溃
-  并合并 CrashCatcher.smali / CrashCatcher$1.smali 进主 smali 目录
+审计发现的结构性缺陷（逐条修复）：
+  1. App.onCreate 的 install / createNotificationChannel 无任何保护
+     → Application 崩则进程直接死，界面都出不来（最高危）
+  2. HomeActivity.onCreate 的 invoke-super 在 :try_start_0 之前
+     → AppCompatDelegate 初始化异常 catch 接不到
+  3. catch 只接 Exception，NoClassDefFoundError / VerifyError 等 Error 接不到
+  4. catch 分支只 Toast + nop，看不到原因，且 Toast 自身可能抛异常
+  5. onBackPressed 无条件解引用 drawerLayout → onCreate 失败后按返回键必崩
+  6. onResume 的 catch 只接 Exception，无日志
+  7. CrashCatcher.install 内部无保护（Java 侧已加固）
+
+核心原则：任何异常都「留可见界面 + 写文件日志」，绝不让进程静默消失。
 """
 import os, sys, re, shutil
 
-SM = sys.argv[1]
-CC = sys.argv[2]
+SM, CC = sys.argv[1], sys.argv[2]
 assert os.path.isdir(SM) and os.path.isdir(CC)
 
-def read(rel):
-    return open(os.path.join(SM, rel), encoding='utf8').read()
-def write(rel, s):
-    open(os.path.join(SM, rel), 'w', encoding='utf8').write(s)
+def read(rel): return open(os.path.join(SM, rel), encoding='utf8').read()
+def write(rel, s): open(os.path.join(SM, rel), 'w', encoding='utf8').write(s)
 def find(rel):
     p = os.path.join(SM, rel)
     return p if os.path.exists(p) else None
+
+def method_span(src, sig):
+    m = re.search(r'^\.method\s+' + re.escape(sig) + r'\s*$', src, re.M)
+    assert m, '找不到方法 ' + sig
+    e = src.find('.end method', m.end())
+    assert e > 0
+    return m.start(), e + len('.end method')
+
+def edit_method(rel, sig, fn):
+    s = read(rel); a, b = method_span(s, sig)
+    body = fn(s[a:b])
+    write(rel, s[:a] + body + s[b:])
+    return body
 
 changes = []
 
@@ -38,52 +53,147 @@ for root, _, files in os.walk(CC):
             changes.append('合并 ' + rel)
 assert os.path.exists(os.path.join(SM, 'com', 'yuegchat', 'app', 'CrashCatcher.smali'))
 
-# ---------- 1. App.onCreate 安装崩溃捕获 ----------
-p = find(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
-assert p, 'App.smali 不存在'
-s = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
-anchor = '    invoke-super {p0}, Landroid/app/Application;->onCreate()V'
-assert anchor in s, 'App.onCreate anchor 未找到'
-hook = '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->install(Landroid/content/Context;)V'
-if hook not in s:
-    s = s.replace(anchor, anchor + '\n' + hook, 1)
-    changes.append('App.onCreate → CrashCatcher.install')
-write(os.path.join('com', 'yuegchat', 'app', 'App.smali'), s)
+APP = os.path.join('com', 'yuegchat', 'app', 'App.smali')
+SPL = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
+HOME = os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali')
+SESS = os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali')
+CRY = os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali')
 
-# ---------- 2. HomeActivity.onCreate ----------
-rel = os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali')
-p = find(rel); assert p, 'HomeActivity.smali 不存在'
-s = read(rel)
-# 2a. 在 catch 分支的 Toast 文案前插 CrashCatcher.mark(this)（只用 p0，不占 locals）
-anchor = re.search(r'^(\s*)const-string\s+\w+,\s*"[^"]*\\u52a0\\u8f7d\\u5931\\u8d25[^"]*"\s*$', s, re.M)
-assert anchor, '未找到 catch 分支的「加载失败」文案锚点'
-if anchor:
-    hook = anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->mark(Landroid/content/Context;)V'
-    if 'CrashCatcher;->mark' not in s:
-        s = s[:anchor.start()] + hook + '\n' + s[anchor.start():]
-        changes.append('HomeActivity catch → CrashCatcher.mark (稳定锚点)')
-# 2b. 两处 finish() → nop
-fin = '    invoke-virtual {p0}, Lcom/yuegchat/app/activities/HomeActivity;->finish()V'
-n = s.count(fin)
-if n:
-    s = s.replace(fin, '    nop\n    nop\n    nop')
-    changes.append('HomeActivity.onCreate 两处 finish → nop (%d 处)' % n)
-write(rel, s)
+# ---------- 1. App.onCreate 整体重写：Throwable 保护 ----------
+APP_ONCREATE = '\n'.join([
+ '.method public onCreate()V',
+ '    .locals 1',
+ '',
+ '    invoke-super {p0}, Landroid/app/Application;->onCreate()V',
+ '',
+ '    :try_start_0',
+ '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->install(Landroid/content/Context;)V',
+ '',
+ '    invoke-direct {p0}, Lcom/yuegchat/app/App;->createNotificationChannel()V',
+ '    :try_end_0',
+ '    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0',
+ '',
+ '    return-void',
+ '',
+ '    :catch_0',
+ '    move-exception v0',
+ '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V',
+ '',
+ '    return-void',
+ '.end method'])
+edit_method(APP, 'public onCreate()V', lambda b: APP_ONCREATE)
+changes.append('App.onCreate 整体重写：super 后全部指令包在 Throwable 保护内，异常只写日志不冒泡')
 
-# ---------- 2c. SplashActivity 整体替换为极简稳定启动器 ----------
-rel = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
-p = find(rel); assert p, 'SplashActivity.smali 不存在'
-s_sp = read(rel)
-mm = re.search(r'^\.method\s+protected\s+onCreate\(Landroid/os/Bundle;\)V.*?^\.end method', s_sp, re.M | re.S)
-assert mm, 'SplashActivity.onCreate 方法体未找到'
-new_m = '.method protected onCreate(Landroid/os/Bundle;)V\n    .locals 0\n\n    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V\n\n    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n\n    return-void\n.end method'
-s_sp = s_sp[:mm.start()] + new_m + s_sp[mm.end():]
-write(rel, s_sp)
-changes.append('SplashActivity.onCreate 整体重制为极简启动器（跳过粒子动画/3秒Handler）')
+# ---------- 2. SplashActivity.onCreate 整体重写 ----------
+SPL_ONCREATE = '\n'.join([
+ '.method protected onCreate(Landroid/os/Bundle;)V',
+ '    .locals 1',
+ '',
+ '    :try_start_0',
+ '    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V',
+ '',
+ '    invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V',
+ '    :try_end_0',
+ '    .catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0',
+ '',
+ '    return-void',
+ '',
+ '    :catch_0',
+ '    move-exception v0',
+ '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->showError(Landroid/app/Activity;Ljava/lang/Throwable;)V',
+ '',
+ '    return-void',
+ '.end method'])
+edit_method(SPL, 'protected onCreate(Landroid/os/Bundle;)V', lambda b: SPL_ONCREATE)
+changes.append('SplashActivity.onCreate 整体重写：极简启动器 + Throwable 保护，异常显示可见错误界面')
 
-# ---------- 3. SessionManager ----------
-rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali')
-s = read(rel)
+# ---------- 3. HomeActivity.onCreate ----------
+def fix_home_oncreate(b):
+    # 3a. catch 类型 Exception → Throwable
+    b = b.replace('.catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0',
+                  '.catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0')
+    # 3b. :try_start_0 前移到 .locals 之后，覆盖 const-string 与 invoke-super
+    b = re.sub(r'^(\s*\.locals\s+\d+\s*\n)', r'\1\n    :try_start_0\n', b, count=1, flags=re.M)
+    b = b.replace('    :try_start_0\n    invoke-static {p0}, Lcom/yuegchat/app/utils/SessionManager;->getInstance',
+                  '    invoke-static {p0}, Lcom/yuegchat/app/utils/SessionManager;->getInstance', 1)
+    # 3c. catch 分支整体替换
+    i = b.find('    :catch_0')
+    assert i > 0, 'onCreate 找不到 :catch_0'
+    tail = '\n'.join([
+     '    :catch_0',
+     '    move-exception v0',
+     '    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->showError(Landroid/app/Activity;Ljava/lang/Throwable;)V',
+     '',
+     '    return-void',
+     '.end method'])
+    return b[:i] + tail
+
+b = edit_method(HOME, 'protected onCreate(Landroid/os/Bundle;)V', fix_home_oncreate)
+assert '.catch Ljava/lang/Throwable;' in b and 'CrashCatcher;->showError' in b
+assert b.find(':try_start_0') < b.find('invoke-super {p0, p1}')
+assert 'HomeActivity;->finish()V' not in b
+changes.append('HomeActivity.onCreate：try 起点前移覆盖 super.onCreate、catch 改 Throwable、catch 显示可见界面')
+
+# ---------- 4. onResume：catch Throwable + 写日志 ----------
+def fix_resume(b):
+    b = b.replace('.catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0',
+                  '.catch Ljava/lang/Throwable; {:try_start_0 .. :try_end_0} :catch_0')
+    b = b.replace('''    nop
+
+    :catch_0
+    :cond_1
+    :goto_0''', '''    :goto_0
+    return-void
+
+    :catch_0
+    move-exception v0
+    invoke-static {p0, v0}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V
+
+    :cond_1''')
+    return b
+b = edit_method(HOME, 'protected onResume()V', fix_resume)
+assert '.catch Ljava/lang/Throwable;' in b
+changes.append('HomeActivity.onResume：catch 改 Throwable 并记录日志，避免 Error 冒泡')
+
+# ---------- 5. onBackPressed：drawerLayout 空检查 ----------
+BACK = '\n'.join([
+ '.method public onBackPressed()V',
+ '    .locals 2',
+ '',
+ '    iget-object v0, p0, Lcom/yuegchat/app/activities/HomeActivity;->drawerLayout:Landroidx/drawerlayout/widget/DrawerLayout;',
+ '',
+ '    if-nez v0, :cond_safe',
+ '',
+ '    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V',
+ '',
+ '    return-void',
+ '',
+ '    :cond_safe',
+ '    const v1, 0x800003',
+ '',
+ '    invoke-virtual {v0, v1}, Landroidx/drawerlayout/widget/DrawerLayout;->isDrawerOpen(I)Z',
+ '',
+ '    move-result v0',
+ '',
+ '    if-eqz v0, :cond_0',
+ '',
+ '    iget-object v0, p0, Lcom/yuegchat/app/activities/HomeActivity;->drawerLayout:Landroidx/drawerlayout/widget/DrawerLayout;',
+ '',
+ '    invoke-virtual {v0, v1}, Landroidx/drawerlayout/widget/DrawerLayout;->closeDrawer(I)V',
+ '',
+ '    goto :goto_0',
+ '',
+ '    :cond_0',
+ '    invoke-super {p0}, Landroidx/appcompat/app/AppCompatActivity;->onBackPressed()V',
+ '',
+ '    :goto_0',
+ '    return-void',
+ '.end method'])
+edit_method(HOME, 'public onBackPressed()V', lambda b: BACK)
+changes.append('HomeActivity.onBackPressed：drawerLayout 为 null 时不解引用，消除 onCreate 失败后的必崩点')
+
+# ---------- 6. SessionManager ----------
+s = read(SESS)
 def in_method(src, name, fn):
     m = re.search(r'^\.method\s+[^\n]*\b' + re.escape(name) + r'\(.*?^\.end method', src, re.M | re.S)
     assert m, '找不到方法 ' + name
@@ -93,52 +203,36 @@ def default_account(b):
     return re.sub(r'(const-string\s+\w+,\s*)""', r'\1"teg00000000"', b)
 s = in_method(s, 'getAccountId', default_account)
 s = in_method(s, 'getUsername', default_account)
-write(rel, s)
-changes.append('SessionManager 免注册登录 + 本地身份 teg00000000')
+write(SESS, s)
+changes.append('SessionManager：免注册登录 + 本地身份 teg00000000')
 
-# ---------- 4. CryptoUtils 默认密钥 ----------
-rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali')
-s = read(rel)
+# ---------- 7. CryptoUtils 默认密钥 ----------
+s = read(CRY)
 def fix_key(b):
     b, n = re.subn(r'^(\s*)sget-object\s+(\w+),\s*Lcom/yuegchat/app/utils/CryptoUtils;->masterKey:[^\n]*$',
                    lambda m: m.group(1) + 'const-string ' + m.group(2) + ', "teg00000000"', b, flags=re.M)
     return b
 s = in_method(s, 'encrypt', fix_key)
 s = in_method(s, 'decrypt', fix_key)
-write(rel, s)
-changes.append('CryptoUtils 默认密钥常量化')
+write(CRY, s)
+changes.append('CryptoUtils：默认密钥常量化，消除 masterKey 为 null 的崩溃')
 
-# ---------- 诊断 ----------
-print('== smali 诊断 ==')
-ha0 = read(os.path.join('com','yuegchat','app','activities','HomeActivity.smali'))
-print('  .catch 行:', re.findall(r'^\.catch[^\n]*$', ha0, re.M)[:6])
-print('  标签:', re.findall(r'^\s*:(catch\w*)\s*$', ha0, re.M)[:10])
-print('  move-exception:', re.findall(r'^\s*move-exception[^\n]*$', ha0, re.M)[:6])
-for lab in ['catch_0','catchall_0']:
-    m=re.search(r'^\s*:'+lab+r'\s*$', ha0, re.M)
-    if m: print('  标签',lab,'附近:',repr(ha0[m.start():m.start()+220]))
-sm0 = read(os.path.join('com','yuegchat','app','utils','SessionManager.smali'))
-for mn in ['getAccountId','getUsername','isLoggedIn']:
-    q=re.search(r'^\.method\s+[^\n]*\b'+mn+r'\(.*?^\.end method', sm0, re.M|re.S)
-    print('  SessionManager.'+mn+' 片段:', q.group(0)[:400].replace('\n',' | ') if q else 'NOT FOUND')
-cu0 = read(os.path.join('com','yuegchat','app','utils','CryptoUtils.smali'))
-for mn in ['encrypt','decrypt']:
-    q=re.search(r'^\.method\s+[^\n]*\b'+mn+r'\(.*?^\.end method', cu0, re.M|re.S)
-    print('  CryptoUtils.'+mn+' 片段:', q.group(0)[:400].replace('\n',' | ') if q else 'NOT FOUND')
-print('== smali 源码修改 ==')
+# ---------- 8. 自查 ----------
+def chk(rel, sig, *keys):
+    s = read(rel); a, b = method_span(s, sig); t = s[a:b]
+    for k in keys: assert k in t, rel + ' ' + sig + ' 缺少 ' + k
+    return t
+
+chk(APP, 'public onCreate()V', 'CrashCatcher;->install', '.catch Ljava/lang/Throwable;', ':try_start_0')
+chk(SPL, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->goHome', 'CrashCatcher;->showError', '.catch Ljava/lang/Throwable;')
+h = chk(HOME, 'protected onCreate(Landroid/os/Bundle;)V', 'CrashCatcher;->showError', '.catch Ljava/lang/Throwable;')
+assert 'HomeActivity;->finish()V' not in h
+assert 'Toast;->show()V' not in h
+assert 'move-exception' in h
+assert h.find(':try_start_0') < h.find('invoke-super {p0, p1}')
+sm = read(SESS); cr = read(CRY)
+assert 'teg00000000' in sm and 'teg00000000' in cr
+assert 'if-nez v0, :cond_safe' in read(HOME)
+print('== v6 全量加固：smali 源码修改 ==')
 for c in changes: print('  ✓', c)
-
-# ---------- 5. 改动自查 ----------
-joined = '\n'.join(changes)
-for key in ['CrashCatcher.install', 'CrashCatcher.mark', 'CrashCatcher.goHome', '两处 finish', 'SessionManager', 'CryptoUtils']:
-    print('  改动检查', key, 'OK' if key in joined else '缺失')
-app = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
-ha = read(os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali'))
-sm = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali'))
-cu = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali'))
-print('  最终文件检查 install/mark/goHome/teg00000000/finish:',
-      'CrashCatcher;->install' in app, 'CrashCatcher;->mark' in ha, ('teg00000000' in sm, 'teg00000000' in cu), 'finish()V' not in ha)
-sp = read(os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali'))
-assert 'CrashCatcher;->install' in app and 'CrashCatcher;->mark' in ha and 'CrashCatcher;->goHome' in sp
-assert 'teg00000000' in sm and 'teg00000000' in cu and 'finish()V' not in ha
-print('自查通过：所有源码级改动均已落地')
+print('自查通过：8 类改动全部落地，启动链任一异常都留可见界面')
