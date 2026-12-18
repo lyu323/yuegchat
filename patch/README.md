@@ -1,8 +1,20 @@
-# 修补脚本
+# 修补与构建脚本（v2）
 
-- `patch_dex.py`：从 `source/` 读取原始 classes.dex，做 2 字节指令替换 + 等长字符串替换，
-  重算 Dex 头，输出 `build/classes_patched.dex`
-- `build_apk.py`（见 `docs/改造说明.md` 中的完整流程）：把修补后的 dex 与原资源重新打包为 APK 并签名
+在**仓库根目录**运行：
 
-依赖：Python 3、Android SDK build-tools（aapt2 / apksigner）、androguard（`pip install androguard`）。
-脚本里的路径按本仓库根目录结构编写；密钥请自行准备，不要提交到仓库。
+```
+pip install androguard
+python3 patch/patch_dex.py       # 读取 source/ 原始 dex → build/classes_patched.dex
+python3 patch/build_apk.py       # 重新打包 + 用 signing/yuegchat.jks 签名
+```
+
+产物：`build/YUegChat-1.0.1-本地免注册版.apk`
+
+- `patch_dex.py`：5 处等长指令修补 + 8 组等长字符串替换 + 重算 dex 头，含自查断言
+- `build_apk.py`：丢弃上游 TESTKEY 签名块，关键条目 STORED 且 4 字节对齐，
+  apksigner v1/v2/v3 签名并 verify；某些 overlay 文件系统读大文件异常时自动走临时目录中转
+- `signing/yuegchat.jks`：与已发布版本**同一密钥**（证书 SHA256
+  `bb9ed3973da5dd2f0e736e854c694281c6ef1f7a90c350cee51758b1bfabd72e`），
+  保证可直接覆盖升级、不产生签名冲突。仅用于个人项目自签，**勿用于生产或应用商店发布**。
+
+CI：`.github/workflows/build-local-apk.yml` 会自动跑同样两步并把 APK 传为 Actions artifact。
