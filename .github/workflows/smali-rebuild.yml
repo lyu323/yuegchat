@@ -235,7 +235,7 @@ jobs:
             ('Home 无 Toast', not any('Toast;->show()V' in x for x in ho)),
             ('Home try 覆盖 super', ha.get_code().get_tries_size()>=1),
             ('onResume 记录日志', any('CrashCatcher;->log' in x for x in rs)),
-            ('onBackPressed 空检查', any('cond_safe' in x for x in bk)),
+            ('onBackPressed 空检查', 'if-nez' in nms(meth('Lcom/yuegchat/app/activities/HomeActivity;','onBackPressed'))),
             ('SessionManager 免注册', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/SessionManager;','getAccountId')))),
             ('CryptoUtils 密钥', any('teg00000000' in x for x in outs(meth('Lcom/yuegchat/app/utils/CryptoUtils;','encrypt')))),
           ]
