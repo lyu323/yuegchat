@@ -1,0 +1,22 @@
+# 构建产物
+*.apk
+*.ap_
+*.dex
+!source/**/classes.dex
+!source/**/assets/rish_shizuku.dex
+!assets/rish_shizuku.dex
+/unsigned.apk
+/classes_patched.dex
+/build/
+
+# 本地/编辑器
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# 密钥（不要提交）
+*.jks
+*.keystore
+*.pem
