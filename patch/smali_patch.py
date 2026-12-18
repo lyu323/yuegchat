@@ -54,23 +54,22 @@ write(os.path.join('com', 'yuegchat', 'app', 'App.smali'), s)
 rel = os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali')
 p = find(rel); assert p, 'HomeActivity.smali 不存在'
 s = read(rel)
-# 2a. 找 catch 标签与 move-exception
-labels = re.findall(r'^(\s*):(catch_\w+)\s*$', s, re.M)
+# 2a. 找 catch 标签与 move-exception，在其后插 CrashCatcher.log
+labels = re.findall(r'^(\s*):(catch\w*)\s*$', s, re.M)
 catch_label = None
 for _, lab in labels:
-    m = re.search(r'\.catch\s+Ljava/lang/Exception;\s*\{[^}]*\}\s*:' + lab + r'\b', s)
-    if m: catch_label = lab; break
-if catch_label is None and labels: catch_label = labels[0][1]
+    if re.search(r'\.catch\s+Ljava/lang/Exception;\s*\{[^}]*\}\s*:' + lab + r'\b', s):
+        catch_label = lab; break
 if catch_label:
-    m = re.search(r'(^(\s*):' + re.escape(catch_label) + r'\s*\n)((?:\s+[^\n]*\n){0,4})', s, re.M)
+    m = re.search(r'^\s*:' + re.escape(catch_label) + r'\s*$', s, re.M)
     if m:
-        block = m.group(3)
-        mm = re.search(r'^\s*move-exception\s+(v\d+|p\d+)\s*$', block, re.M)
+        tail = s[m.end():]
+        mm = re.search(r'^\s*move-exception\s+(\w+)\s*$', tail, re.M)
         if mm:
-            reg = mm.group(1)
+            reg = mm.group(1); pos = m.end() + mm.end()
             hook = '    invoke-static {p0, %s}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V' % reg
             if hook not in s:
-                s = s[:m.end(3)] + '    ' + hook + '\n' + s[m.end(3):]
+                s = s[:pos] + '\n' + hook + s[pos:]
                 changes.append('HomeActivity catch → CrashCatcher.log (寄存器 %s)' % reg)
 # 2b. 两处 finish() → nop
 fin = '    invoke-virtual {p0}, Lcom/yuegchat/app/activities/HomeActivity;->finish()V'
@@ -84,14 +83,14 @@ write(rel, s)
 rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali')
 s = read(rel)
 def in_method(src, name, fn):
-    m = re.search(r'^\.method\s+public\s+' + re.escape(name) + r'\b.*?^\.end method', src, re.M | re.S)
+    m = re.search(r'^\.method\s+[^\n]*\b' + re.escape(name) + r'\(.*?^\.end method', src, re.M | re.S)
     assert m, '找不到方法 ' + name
     return src[:m.start()] + fn(m.group(0)) + src[m.end():]
 s = in_method(s, 'isLoggedIn', lambda b: b.replace('const/4 v2, 0x0', 'const/4 v2, 0x1', 1))
-s = in_method(s, 'getAccountId', lambda b: b.replace('const-string v0, ""', 'const-string v0, "teg00000000"', 1)
-                                            .replace('const-string v1, ""', 'const-string v1, "teg00000000"', 1))
-s = in_method(s, 'getUsername', lambda b: b.replace('const-string v0, ""', 'const-string v0, "teg00000000"', 1)
-                                          .replace('const-string v1, ""', 'const-string v1, "teg00000000"', 1))
+def default_account(b):
+    return re.sub(r'(const-string\s+\w+,\s*)""', r'\1"teg00000000"', b)
+s = in_method(s, 'getAccountId', default_account)
+s = in_method(s, 'getUsername', default_account)
 write(rel, s)
 changes.append('SessionManager 免注册登录 + 本地身份 teg00000000')
 
@@ -99,8 +98,8 @@ changes.append('SessionManager 免注册登录 + 本地身份 teg00000000')
 rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali')
 s = read(rel)
 def fix_key(b):
-    b = re.sub(r'^\s*sget-object\s+(v\d+),\s*Lcom/yuegchat/app/utils/CryptoUtils;->masterKey:[^\n]*$',
-               lambda m: '    const-string %s, "teg00000000"' % m.group(1), b, flags=re.M)
+    b, n = re.subn(r'^(\s*)sget-object\s+(\w+),\s*Lcom/yuegchat/app/utils/CryptoUtils;->masterKey:[^\n]*$',
+                   lambda m: m.group(1) + 'const-string ' + m.group(2) + ', "teg00000000"', b, flags=re.M)
     return b
 s = in_method(s, 'encrypt', fix_key)
 s = in_method(s, 'decrypt', fix_key)
@@ -109,3 +108,17 @@ changes.append('CryptoUtils 默认密钥常量化')
 
 print('== smali 源码修改 ==')
 for c in changes: print('  ✓', c)
+
+# ---------- 5. 改动自查 ----------
+joined = '\n'.join(changes)
+for key in ['CrashCatcher.install', 'CrashCatcher.log', '两处 finish', 'SessionManager', 'CryptoUtils']:
+    assert key in joined, '缺少改动：' + key
+app = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
+ha = read(os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali'))
+sm = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali'))
+cu = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali'))
+assert 'CrashCatcher;->install' in app
+assert 'CrashCatcher;->log' in ha
+assert 'teg00000000' in sm and 'teg00000000' in cu
+assert 'finish()V' not in ha
+print('自查通过：所有源码级改动均已落地')
