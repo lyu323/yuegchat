@@ -112,6 +112,9 @@ ha0 = read(os.path.join('com','yuegchat','app','activities','HomeActivity.smali'
 print('  .catch 行:', re.findall(r'^\.catch[^\n]*$', ha0, re.M)[:6])
 print('  标签:', re.findall(r'^\s*:(catch\w*)\s*$', ha0, re.M)[:10])
 print('  move-exception:', re.findall(r'^\s*move-exception[^\n]*$', ha0, re.M)[:6])
+for lab in ['catch_0','catchall_0']:
+    m=re.search(r'^\s*:'+lab+r'\s*$', ha0, re.M)
+    if m: print('  标签',lab,'附近:',repr(ha0[m.start():m.start()+220]))
 sm0 = read(os.path.join('com','yuegchat','app','utils','SessionManager.smali'))
 for mn in ['getAccountId','getUsername','isLoggedIn']:
     q=re.search(r'^\.method\s+[^\n]*\b'+mn+r'\(.*?^\.end method', sm0, re.M|re.S)
