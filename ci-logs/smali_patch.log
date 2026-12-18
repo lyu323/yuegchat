@@ -1,5 +1,7 @@
+  Splash invoke-super 行: ['    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V']
+  Splash onCreate 头: '.method protected onCreate(Landroid/os/Bundle;)V\n    .locals 17\n\n    move-object/from16 v0, p0\n\n    .line 23\n    invoke-super/range {p0 .. p1}, Landroidx/appcompat/app/AppCompatActivity;->onCreate(Landroid/os/Bundle;)V\n\n    .line 24\n    invoke-virtual/range {p'
 Traceback (most recent call last):
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 78, in <module>
+  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 80, in <module>
     assert anchor, 'SplashActivity onCreate super 锚点未找到'
            ^^^^^^
 AssertionError: SplashActivity onCreate super 锚点未找到
