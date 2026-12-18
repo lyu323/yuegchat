@@ -5,6 +5,8 @@
 !source/**/classes.dex
 !source/**/assets/rish_shizuku.dex
 !assets/rish_shizuku.dex
+!release/*.apk
+!ci-logs/*.apk
 /unsigned.apk
 /classes_patched.dex
 /build/
@@ -20,3 +22,6 @@ Thumbs.db
 *.jks
 *.keystore
 *.pem
+
+# 例外：固定自签密钥（个人项目复现构建用）
+!signing/yuegchat.jks
