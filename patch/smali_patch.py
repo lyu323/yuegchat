@@ -54,23 +54,14 @@ write(os.path.join('com', 'yuegchat', 'app', 'App.smali'), s)
 rel = os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali')
 p = find(rel); assert p, 'HomeActivity.smali 不存在'
 s = read(rel)
-# 2a. 找 catch 标签与 move-exception，在其后插 CrashCatcher.log
-labels = re.findall(r'^(\s*):(catch\w*)\s*$', s, re.M)
-catch_label = None
-for _, lab in labels:
-    if re.search(r'\.catch\s+Ljava/lang/Exception;\s*\{[^}]*\}\s*:' + lab + r'\b', s):
-        catch_label = lab; break
-if catch_label:
-    m = re.search(r'^\s*:' + re.escape(catch_label) + r'\s*$', s, re.M)
-    if m:
-        tail = s[m.end():]
-        mm = re.search(r'^\s*move-exception\s+(\w+)\s*$', tail, re.M)
-        if mm:
-            reg = mm.group(1); pos = m.end() + mm.end()
-            hook = '    invoke-static {p0, %s}, Lcom/yuegchat/app/CrashCatcher;->log(Landroid/content/Context;Ljava/lang/Throwable;)V' % reg
-            if hook not in s:
-                s = s[:pos] + '\n' + hook + s[pos:]
-                changes.append('HomeActivity catch → CrashCatcher.log (寄存器 %s)' % reg)
+# 2a. 在 catch 分支的 Toast 文案前插 CrashCatcher.mark(this)（只用 p0，不占 locals）
+anchor = re.search(r'^(\s*)const-string\s+\w+,\s*"[^"]*\\u52a0\\u8f7d\\u5931\\u8d25[^"]*"\s*$', s, re.M)
+assert anchor, '未找到 catch 分支的「加载失败」文案锚点'
+if anchor:
+    hook = anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->mark(Landroid/content/Context;)V'
+    if 'CrashCatcher;->mark' not in s:
+        s = s[:anchor.start()] + hook + '\n' + s[anchor.start():]
+        changes.append('HomeActivity catch → CrashCatcher.mark (稳定锚点)')
 # 2b. 两处 finish() → nop
 fin = '    invoke-virtual {p0}, Lcom/yuegchat/app/activities/HomeActivity;->finish()V'
 n = s.count(fin)
@@ -128,11 +119,14 @@ for c in changes: print('  ✓', c)
 
 # ---------- 5. 改动自查 ----------
 joined = '\n'.join(changes)
-for key in ['CrashCatcher.install', 'CrashCatcher.log', '两处 finish', 'SessionManager', 'CryptoUtils']:
+for key in ['CrashCatcher.install', 'CrashCatcher.mark', '两处 finish', 'SessionManager', 'CryptoUtils']:
     print('  改动检查', key, 'OK' if key in joined else '缺失')
 app = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
 ha = read(os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali'))
 sm = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali'))
 cu = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali'))
-print('  最终文件检查 install/log/teg00000000/finish:',
-      'install' in app, 'CrashCatcher;->log' in ha, ('teg00000000' in sm, 'teg00000000' in cu), 'finish()V' not in ha)
+print('  最终文件检查 install/mark/teg00000000/finish:',
+      'CrashCatcher;->install' in app, 'CrashCatcher;->mark' in ha, ('teg00000000' in sm, 'teg00000000' in cu), 'finish()V' not in ha)
+assert 'CrashCatcher;->install' in app and 'CrashCatcher;->mark' in ha
+assert 'teg00000000' in sm and 'teg00000000' in cu and 'finish()V' not in ha
+print('自查通过：所有源码级改动均已落地')
