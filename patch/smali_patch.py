@@ -28,13 +28,15 @@ def find(rel):
 changes = []
 
 # ---------- 0. 合并 CrashCatcher 的 smali ----------
-dst = os.path.join(SM, 'com', 'yuegchat', 'app')
-os.makedirs(dst, exist_ok=True)
-for f in sorted(os.listdir(CC)):
-    if f.endswith('.smali') and 'CrashCatcher' in f:
-        shutil.copyfile(os.path.join(CC, f), os.path.join(dst, f))
-        changes.append('合并 ' + f)
-assert os.path.exists(os.path.join(dst, 'CrashCatcher.smali'))
+for root, _, files in os.walk(CC):
+    for f in sorted(files):
+        if f.endswith('.smali') and 'CrashCatcher' in f:
+            rel = os.path.relpath(os.path.join(root, f), CC)
+            dstp = os.path.join(SM, rel)
+            os.makedirs(os.path.dirname(dstp), exist_ok=True)
+            shutil.copyfile(os.path.join(root, f), dstp)
+            changes.append('合并 ' + rel)
+assert os.path.exists(os.path.join(SM, 'com', 'yuegchat', 'app', 'CrashCatcher.smali'))
 
 # ---------- 1. App.onCreate 安装崩溃捕获 ----------
 p = find(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
