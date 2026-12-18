@@ -12,12 +12,14 @@
   ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
   ✓ 合并 com/yuegchat/app/CrashCatcher.smali
   ✓ App.onCreate → CrashCatcher.install
+  ✓ HomeActivity catch → CrashCatcher.mark (稳定锚点)
   ✓ HomeActivity.onCreate 两处 finish → nop (3 处)
   ✓ SessionManager 免注册登录 + 本地身份 teg00000000
   ✓ CryptoUtils 默认密钥常量化
   改动检查 CrashCatcher.install OK
-  改动检查 CrashCatcher.log 缺失
+  改动检查 CrashCatcher.mark OK
   改动检查 两处 finish OK
   改动检查 SessionManager OK
   改动检查 CryptoUtils OK
-  最终文件检查 install/log/teg00000000/finish: True False (True, True) True
+  最终文件检查 install/mark/teg00000000/finish: True True (True, True) True
+自查通过：所有源码级改动均已落地
