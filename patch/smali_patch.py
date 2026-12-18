@@ -70,6 +70,18 @@ if n:
     changes.append('HomeActivity.onCreate 两处 finish → nop (%d 处)' % n)
 write(rel, s)
 
+# ---------- 2c. SplashActivity 改走稳定启动器 ----------
+rel = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
+p = find(rel); assert p, 'SplashActivity.smali 不存在'
+s_sp = read(rel)
+anchor = re.search(r'^(\s*)invoke-super\s+\{p0, p1\},\s*Landroidx/appcompat/app/AppCompatActivity;->onCreate\(Landroid/os/Bundle;\)V\s*$', s_sp, re.M)
+assert anchor, 'SplashActivity onCreate super 锚点未找到'
+if 'CrashCatcher;->goHome' not in s_sp:
+    ins = anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n' + anchor.group(1) + 'return-void'
+    s_sp = s_sp[:anchor.start()] + ins + s_sp[anchor.end():]
+    changes.append('SplashActivity.onCreate → CrashCatcher.goHome（跳过动画与 3 秒 Handler）')
+write(rel, s_sp)
+
 # ---------- 3. SessionManager ----------
 rel = os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali')
 s = read(rel)
@@ -119,14 +131,15 @@ for c in changes: print('  ✓', c)
 
 # ---------- 5. 改动自查 ----------
 joined = '\n'.join(changes)
-for key in ['CrashCatcher.install', 'CrashCatcher.mark', '两处 finish', 'SessionManager', 'CryptoUtils']:
+for key in ['CrashCatcher.install', 'CrashCatcher.mark', 'CrashCatcher.goHome', '两处 finish', 'SessionManager', 'CryptoUtils']:
     print('  改动检查', key, 'OK' if key in joined else '缺失')
 app = read(os.path.join('com', 'yuegchat', 'app', 'App.smali'))
 ha = read(os.path.join('com', 'yuegchat', 'app', 'activities', 'HomeActivity.smali'))
 sm = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'SessionManager.smali'))
 cu = read(os.path.join('com', 'yuegchat', 'app', 'utils', 'CryptoUtils.smali'))
-print('  最终文件检查 install/mark/teg00000000/finish:',
+print('  最终文件检查 install/mark/goHome/teg00000000/finish:',
       'CrashCatcher;->install' in app, 'CrashCatcher;->mark' in ha, ('teg00000000' in sm, 'teg00000000' in cu), 'finish()V' not in ha)
-assert 'CrashCatcher;->install' in app and 'CrashCatcher;->mark' in ha
+sp = read(os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali'))
+assert 'CrashCatcher;->install' in app and 'CrashCatcher;->mark' in ha and 'CrashCatcher;->goHome' in sp
 assert 'teg00000000' in sm and 'teg00000000' in cu and 'finish()V' not in ha
 print('自查通过：所有源码级改动均已落地')
