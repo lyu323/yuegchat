@@ -52,7 +52,7 @@ jobs:
               o.writestr(n,d2)
           print('injected.apk',os.path.getsize(out))
           PY
-          java -jar ../tools/apktool.jar d -s -f -o apkout injected.apk 2>&1 | tail -25
+          java -jar ../tools/apktool.jar d -f -o apkout injected.apk 2>&1 | tail -25
           echo "== smali 目录 =="; ls -1 apkout | head -20
           echo "== 主 smali 文件数 =="; find apkout/smali -name '*.smali' | wc -l
           test $(find apkout/smali -name '*.smali' | wc -l) -gt 3000
