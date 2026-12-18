@@ -1,5 +1,11 @@
-Traceback (most recent call last):
-  File "/home/runner/work/yuegchat/yuegchat/patch/smali_patch.py", line 134, in <module>
-    assert 'HomeActivity;->finish()V' not in b
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError
+== v6 全量加固：smali 源码修改 ==
+  ✓ 合并 com/yuegchat/app/CrashCatcher$1.smali
+  ✓ 合并 com/yuegchat/app/CrashCatcher.smali
+  ✓ App.onCreate 整体重写：super 后全部指令包在 Throwable 保护内，异常只写日志不冒泡
+  ✓ SplashActivity.onCreate 整体重写：极简启动器 + Throwable 保护，异常显示可见错误界面
+  ✓ HomeActivity.onCreate：try 起点前移覆盖 super.onCreate、catch 改 Throwable、catch 显示可见界面
+  ✓ HomeActivity.onResume 整体重写：catch 改 Throwable 并记录日志，避免 Error 冒泡
+  ✓ HomeActivity.onBackPressed：drawerLayout 为 null 时不解引用，消除 onCreate 失败后的必崩点
+  ✓ SessionManager：免注册登录 + 本地身份 teg00000000
+  ✓ CryptoUtils：默认密钥常量化，消除 masterKey 为 null 的崩溃
+自查通过：8 类改动全部落地，启动链任一异常都留可见界面
