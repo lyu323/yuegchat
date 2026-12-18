@@ -60,7 +60,7 @@ jobs:
       - name: 在反编译源码上修改
         run: |
           set -e
-          python3 patch/smali_patch.py work/apkout/smali work/apkout/smali_classes2
+          python3 patch/smali_patch.py work/apkout/smali work/apkout/smali_classes2 2>&1 | tee work/smali_patch.log
           rm -rf work/apkout/smali_classes2
           echo "== 关键改动抽查 =="
           grep -n "CrashCatcher" work/apkout/smali/com/yuegchat/app/App.smali
@@ -184,3 +184,16 @@ jobs:
         with:
           name: YUegChat-smali-rebuilt
           path: release/YUegChat-源码修改版.apk
+
+      - name: 失败时回传日志
+        if: always()
+        run: |
+          set -e
+          mkdir -p ci-logs
+          for f in work/smali_patch.log work/apktool_d.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
+          echo "run=${{ github.run_id }}" > ci-logs/info.txt
+          git config user.name lyu323
+          git config user.email lyu323@users.noreply.github.com
+          git add ci-logs || true
+          git commit -m "CI 日志 [skip ci]" || echo "无日志变更"
+          git push || true
