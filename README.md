@@ -33,3 +33,10 @@ YUegChat 项目源码归档（从 APK 反编译后整理，部分代码可能仍
 - `release/YUegChat-重制版源码工程.zip`：4799 项完整可回编工程
 - `remake/README.md`：修改清单与复现构建方式
 - 详见 `docs/重制版说明.md`
+
+
+## v7 落地版（当前最新）
+- `release/YUegChat-源码修改版.apk`：**装这个**。launcher 降级为 `android.app.Activity`，
+  不再自动跳转主界面，改为显示纯代码落地页（「进入主界面」/「查看崩溃日志」两个按钮）；
+  启动链任意异常都留可见界面 + 写 `yueg_crash.txt`，不会再静默闪退
+- 全量审计见 `docs/全量检查与修复报告.md`，使用见 `docs/使用说明.md`
