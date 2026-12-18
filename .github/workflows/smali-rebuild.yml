@@ -71,7 +71,7 @@ jobs:
         run: |
           set -e
           cd work
-          java -jar ../tools/apktool.jar b -f -o rebuilt.apk apkout 2>&1 | tail -30 || true
+          java -jar ../tools/apktool.jar b -f -o rebuilt.apk apkout 2>&1 | tee ../work/apktool_b.log | tail -30 || true
           echo "== 候选 dex =="; find apkout/build -name 'classes*.dex' -printf '%p %s\n' 2>/dev/null; unzip -l rebuilt.apk 2>/dev/null | grep 'classes.*dex' || true
           python3 - <<'PY'
           import zipfile,os,struct,zlib,hashlib,shutil
@@ -203,7 +203,7 @@ jobs:
         run: |
           set -e
           mkdir -p ci-logs
-          for f in work/smali_patch.log work/apktool_d.log work/verify.log work/badging.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
+          for f in work/smali_patch.log work/apktool_d.log work/verify.log work/badging.log work/apktool_b.log; do [ -f "$f" ] && cp "$f" ci-logs/ || true; done
           [ -f work/YUegChat-源码修改版.apk ] && cp work/YUegChat-源码修改版.apk ci-logs/ || true
           echo "run=${{ github.run_id }}" > ci-logs/info.txt
           git config user.name lyu323
