@@ -1,52 +1,91 @@
 package com.yuegchat.app;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.util.Log;
+import android.widget.ScrollView;
+import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 
-/** 注入主 dex 的崩溃记录器：不新增 classes2.dex、不改 Manifest。
- *  install() 由 App.onCreate 调用；log() 由 HomeActivity.onCreate 的 catch 分支调用，
- *  这样被 catch 吞掉的异常也能留下完整堆栈。 */
+/** 启动链保障层：合入主 dex，不新增 classes2.dex、不改 Manifest。
+ *  install() 由 App.onCreate 调用；showError() 由各 Activity 的 catch 分支调用。
+ *  设计原则：任何异常都留可见界面 + 写文件日志，绝不静默退出。 */
 public class CrashCatcher {
     private static final String TAG = "YUEG_DIAG";
     private static Context app;
 
+    /** 全局未捕获异常兜底。整个方法体自保护，绝不向 Application.onCreate 冒泡。 */
     public static void install(Context c) {
-        app = c.getApplicationContext();
-        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
-        Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
-            public void uncaughtException(Thread t, Throwable e) {
-                log(null, e);
-                if (prev != null) prev.uncaughtException(t, e);
-            }
-        });
-        Log.i(TAG, "CrashCatcher installed");
-    }
-
-    /** 重制版启动器：跳过 Splash 的动画与 3 秒 Handler，直接进主界面。
-     *  用 setClassName 字符串，不引用 HomeActivity.class，保持本类可独立编译。 */
-    public static void goHome(android.app.Activity a) {
         try {
-            android.content.Intent i = new android.content.Intent();
-            i.setClassName(a, "com.yuegchat.app.activities.HomeActivity");
-            i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-            a.startActivity(i);
-            a.finish();
-        } catch (Throwable e) {
-            log(a, e);
+            if (c != null) app = c.getApplicationContext();
+            final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+            Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
+                public void uncaughtException(Thread t, Throwable e) {
+                    log(null, e);
+                    if (prev != null) prev.uncaughtException(t, e);
+                }
+            });
+            Log.i(TAG, "CrashCatcher installed");
+        } catch (Throwable t) {
+            try { Log.e(TAG, "install failed", t); } catch (Throwable ignore) {}
         }
     }
 
-    /** 被 catch 吞掉的异常：记录到达 catch 分支及当时的调用栈。 */
+    /** 极简启动器：跳过 Splash 动画与 3 秒 Handler，直接进主界面。 */
+    public static void goHome(Activity a) {
+        try {
+            Intent i = new Intent();
+            i.setClassName(a, "com.yuegchat.app.activities.HomeActivity");
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            a.startActivity(i);
+            a.finish();
+        } catch (Throwable e) {
+            showError(a, e);   // 不 finish，留界面
+        }
+    }
+
+    /** 可见错误界面：纯代码构造，不引用任何 R 资源 ID，避免资源链再出问题。
+     *  同时把完整堆栈写入 yueg_crash.txt 与 logcat。 */
+    public static void showError(Activity a, Throwable e) {
+        try {
+            log(a, e);
+            StringWriter sw = new StringWriter();
+            PrintWriter pw = new PrintWriter(sw);
+            e.printStackTrace(pw);
+            Throwable k = e.getCause();
+            int n = 0;
+            while (k != null && n++ < 8) {
+                pw.println("--- cause " + n + " ---");
+                k.printStackTrace(pw);
+                k = k.getCause();
+            }
+            pw.flush();
+            ScrollView sv = new ScrollView(a);
+            sv.setBackgroundColor(0xFF0A0E17);
+            TextView tv = new TextView(a);
+            tv.setText("YUegChat 启动异常（已写入 yueg_crash.txt）\n\n" + sw.toString());
+            tv.setTextColor(0xFFFF8A80);
+            tv.setTextSize(12.0f);
+            tv.setPadding(28, 90, 28, 28);
+            tv.setTextIsSelectable(true);
+            sv.addView(tv);
+            a.setContentView(sv);
+        } catch (Throwable ignore) {}
+    }
+
+    /** 记录「到达 catch 分支」这一事实与当时的调用栈。 */
     public static void mark(Context c) {
-        log(c, new Throwable("YUegChat: exception swallowed in HomeActivity.onCreate catch"));
+        log(c, new Throwable("YUegChat: onCreate catch reached"));
     }
 
     public static void log(Context c, Throwable e) {
-        if (app == null && c != null) app = c.getApplicationContext();
+        if (app == null && c != null) {
+            try { app = c.getApplicationContext(); } catch (Throwable ignore) {}
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("==== YUegChat crash diag ====\n");
         sb.append("time=").append(System.currentTimeMillis()).append("\n");
@@ -67,7 +106,7 @@ public class CrashCatcher {
         pw.flush();
         sb.append(sw.toString());
         String text = sb.toString();
-        Log.e(TAG, text);
+        try { Log.e(TAG, text); } catch (Throwable ignore) {}
         if (app == null) return;
         try { File d = app.getExternalFilesDir(null); if (d != null) { d.mkdirs(); write(new File(d, "yueg_crash.txt"), text); } } catch (Throwable ignore) {}
         try { File d = app.getFilesDir(); if (d != null) write(new File(d, "yueg_crash.txt"), text); } catch (Throwable ignore) {}
