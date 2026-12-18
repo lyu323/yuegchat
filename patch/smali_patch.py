@@ -74,10 +74,12 @@ write(rel, s)
 rel = os.path.join('com', 'yuegchat', 'app', 'SplashActivity.smali')
 p = find(rel); assert p, 'SplashActivity.smali 不存在'
 s_sp = read(rel)
-anchor = re.search(r'^(\s*)invoke-super\s+\{p0, p1\},\s*Landroidx/appcompat/app/AppCompatActivity;->onCreate\(Landroid/os/Bundle;\)V\s*$', s_sp, re.M)
+print('  Splash invoke-super 行:', re.findall(r'^\s*invoke-super[^\n]*$', s_sp, re.M)[:3])
+print('  Splash onCreate 头:', repr(s_sp[s_sp.find('.method protected onCreate'):s_sp.find('.method protected onCreate')+260]))
+anchor = re.search(r'^(\s*)(invoke-super\s+\{p0, p1\},[^\n]*->onCreate\(Landroid/os/Bundle;\)V)\s*$', s_sp, re.M)
 assert anchor, 'SplashActivity onCreate super 锚点未找到'
 if 'CrashCatcher;->goHome' not in s_sp:
-    ins = anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n' + anchor.group(1) + 'return-void'
+    ins = anchor.group(0) + '\n' + anchor.group(1) + 'invoke-static {p0}, Lcom/yuegchat/app/CrashCatcher;->goHome(Landroid/app/Activity;)V\n' + anchor.group(1) + 'return-void'
     s_sp = s_sp[:anchor.start()] + ins + s_sp[anchor.end():]
     changes.append('SplashActivity.onCreate → CrashCatcher.goHome（跳过动画与 3 秒 Handler）')
 write(rel, s_sp)
